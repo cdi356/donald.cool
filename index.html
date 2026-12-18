@@ -1,59 +1,42 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>donald.cool</title>
-    <link rel="stylesheet" href="css/style.css">
+    <link rel="stylesheet" href="style.css">
     <link rel="icon" type="image/png" href="assets/favicon.png">
 </head>
-
 <body>
 
-<div id="overlay">
-    <div class="login">
+<header class="status">
+    <label>P<input id="page" value="100" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Page number"></label>
+    <a href="index.html">donald.cool</a>
+    <span id="clock"></span>
+</header>
 
-        <h1>donald.cool</h1>
-        <p></p>
-
-        <div class="password-box" id="password-box">
-            <input
-                    id="password"
-                    type="password"
-                    placeholder="password"
-                    autofocus
-            >
-            <button class="enter-btn" onclick="unlock()">-></button>
-        </div>
-
-    </div>
-</div>
-
-<main id="site">
-    <div class="window">
-        <div class="window-bar">
-            <span>donald.cool</span>
-            <div class="window-buttons">
-                <span>_</span>
-                <span>□</span>
-                <span>×</span>
-            </div>
-        </div>
-
-        <div class="inner-window">
-            <div class="tabs">
-                <button class="tab active" data-page="about">about</button>
-                <button class="tab" data-page="music">music</button>
-                <button class="tab" data-page="cool">cool stuff</button>
-            </div>
-
-            <div class="content" id="content">
-
-            </div>
-        </div>
-
-    </div>
+<main>
+    <h1><svg class="logo" viewBox="0 0 49 11" role="img" aria-label="donald.cool" shape-rendering="crispEdges"><path d="M5 2h1v1h-1zM5 3h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM2 5h1v1h-1zM5 5h1v1h-1zM2 6h1v1h-1zM5 6h1v1h-1zM2 7h1v1h-1zM5 7h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM7 5h1v1h-1zM10 5h1v1h-1zM7 6h1v1h-1zM10 6h1v1h-1zM7 7h1v1h-1zM10 7h1v1h-1zM8 8h1v1h-1zM9 8h1v1h-1zM12 4h1v1h-1zM13 4h1v1h-1zM14 4h1v1h-1zM12 5h1v1h-1zM15 5h1v1h-1zM12 6h1v1h-1zM15 6h1v1h-1zM12 7h1v1h-1zM15 7h1v1h-1zM12 8h1v1h-1zM15 8h1v1h-1zM18 4h1v1h-1zM19 4h1v1h-1zM20 5h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM17 7h1v1h-1zM20 7h1v1h-1zM18 8h1v1h-1zM19 8h1v1h-1zM20 8h1v1h-1zM22 2h1v1h-1zM22 3h1v1h-1zM22 4h1v1h-1zM22 5h1v1h-1zM22 6h1v1h-1zM22 7h1v1h-1zM22 8h1v1h-1zM27 2h1v1h-1zM27 3h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM27 4h1v1h-1zM24 5h1v1h-1zM27 5h1v1h-1zM24 6h1v1h-1zM27 6h1v1h-1zM24 7h1v1h-1zM27 7h1v1h-1zM25 8h1v1h-1zM26 8h1v1h-1zM27 8h1v1h-1zM29 8h1v1h-1zM32 4h1v1h-1zM33 4h1v1h-1zM34 4h1v1h-1zM31 5h1v1h-1zM31 6h1v1h-1zM31 7h1v1h-1zM32 8h1v1h-1zM33 8h1v1h-1zM34 8h1v1h-1zM37 4h1v1h-1zM38 4h1v1h-1zM36 5h1v1h-1zM39 5h1v1h-1zM36 6h1v1h-1zM39 6h1v1h-1zM36 7h1v1h-1zM39 7h1v1h-1zM37 8h1v1h-1zM38 8h1v1h-1zM42 4h1v1h-1zM43 4h1v1h-1zM41 5h1v1h-1zM44 5h1v1h-1zM41 6h1v1h-1zM44 6h1v1h-1zM41 7h1v1h-1zM44 7h1v1h-1zM42 8h1v1h-1zM43 8h1v1h-1zM46 2h1v1h-1zM46 3h1v1h-1zM46 4h1v1h-1zM46 5h1v1h-1zM46 6h1v1h-1zM46 7h1v1h-1zM46 8h1v1h-1z"/></svg></h1>
+    <ul class="index">
+        <li><a href="about.html" data-page="101">about<i></i></a></li>
+        <li><a href="message.html" data-page="102">a message from donald<i></i></a></li>
+        <li><a href="music.html" data-page="200">music<i></i></a></li>
+    </ul>
+    <br>
+    <p>for info on beats and opens, contact <a href="https://x.com/1searchparty">@1searchparty</a> on twitter.</p>
+    <p class="green">type a page number, or tap P100 above.</p>
+    <p>copyright &copy; 2026 donald.cool</p>
 </main>
 
-<script src="js/main.js"></script>
-</body>
+<p id="notice" role="status"></p>
 
+<nav class="keys">
+    <a href="about.html">about</a>
+    <a href="message.html">message</a>
+    <a href="music.html">music</a>
+    <a href="quote.html">quotes</a>
+</nav>
+
+<script src="teletext.js"></script>
+</body>
 </html>

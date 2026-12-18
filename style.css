@@ -1,0 +1,46 @@
+* { box-sizing: border-box; }
+html { background: #000; }
+body {
+  margin: 0 auto; padding: 16px 0 0;
+  display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh;
+  width: 40ch; max-width: 100%;
+  background: #000; color: #fff;
+  font: min(3.9vw, 24px)/1.35 ui-monospace, Menlo, Consolas, "Courier New", monospace;
+}
+p, ul, h1, h2 { margin: 0; padding: 0; font-size: 1em; font-weight: normal; }
+ul { list-style: none; }
+a { color: #0ff; text-decoration: none; }
+a:hover, a:focus-visible { background: #0ff; color: #000; outline: none; }
+
+.status { display: flex; justify-content: space-between; }
+.status a { color: #ff0; }
+.status a:hover, .status a:focus-visible { background: #ff0; color: #000; }
+.status label { color: #fff; }
+#page {
+  width: 3ch; padding: 0; border: 0; border-radius: 0;
+  background: transparent; color: #0f0; font: inherit; -webkit-appearance: none; appearance: none;
+}
+#page:focus { outline: none; background: #0f0; color: #000; }
+
+.logo { display: block; width: 100%; margin: 1.35em 0; fill: #ff0; background: #00f; }
+h2 { background: #00f; color: #ff0; font-size: 1.6em; padding: .1em .5ch; margin: .8em 0; }
+.index a { display: flex; gap: 1ch; }
+.index a::after { content: attr(data-page); order: 3; color: #fff; }
+.index a:hover::after, .index a:focus-visible::after { color: #000; }
+.index i { order: 2; flex: 1; overflow: hidden; white-space: nowrap; color: #00f; font-style: normal; }
+.index i::before { content: "........................................"; }
+.index a:hover i, .index a:focus-visible i { color: #000; }
+main p { margin-bottom: 1.35em; }
+.green { color: #0f0; }
+.yellow { color: #ff0; }
+
+/* notice and buttons stay at the bottom of the screen */
+#notice { position: sticky; bottom: 2.05em; margin-top: auto; min-height: 1.35em; color: #ff0; }
+#notice:not(:empty) { background: #000; }
+.keys { position: sticky; bottom: 0; background: #000; padding-bottom: env(safe-area-inset-bottom); display: grid; grid-template-columns: repeat(4, 1fr); }
+.keys a { color: #000; text-align: center; padding: .35em 0; }
+.keys a:nth-child(1) { background: #f44; }
+.keys a:nth-child(2) { background: #0f0; }
+.keys a:nth-child(3) { background: #ff0; }
+.keys a:nth-child(4) { background: #0ff; }
+.keys a:hover, .keys a:focus-visible { background: #fff; }
