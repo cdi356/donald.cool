@@ -1,0 +1,4 @@
+# the console's password hash, secrets, share links and logs stay on the PC
+elucidator/config.json
+elucidator/data/
+__pycache__/

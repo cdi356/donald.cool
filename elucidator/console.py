@@ -1,0 +1,967 @@
+#!/usr/bin/env python3
+"""Elucidator console: a password-locked dashboard, file browser and share links for the home PC.
+
+    py console.py                    start the console on 127.0.0.1:8470 (Cloudflare Tunnel publishes it)
+    py console.py password           set or change the password (signs every browser out)
+    py console.py share PATH...      make a share link for a file or folder on this PC
+                  [--hours 72] [--max 0] [--note TEXT] [--copy]
+    py console.py logout-all         sign every browser out
+
+Standard library only, plus psutil for the hardware numbers (pip install psutil).
+Settings live in config.json next to this file; links and the activity log live in data/.
+"""
+
+import argparse
+import getpass
+import hashlib
+import hmac
+import json
+import os
+import platform
+import re
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+import urllib.request
+import zipfile
+from collections import defaultdict, deque
+from http.cookies import CookieError, SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+try:
+    import psutil
+except ImportError:
+    psutil = None
+
+HERE = Path(__file__).resolve().parent
+WEB = HERE / "web"
+DATA = HERE / "data"
+CONFIG_PATH = HERE / "config.json"
+SHARES_PATH = DATA / "shares.json"
+ACTIVITY_PATH = DATA / "activity.jsonl"
+LOCAL_KEY_PATH = DATA / "local.key"
+
+COOKIE = "elu"
+PBKDF2_ITERS = 600_000
+TOKEN_RE = r"[A-Za-z0-9_-]{8,32}"
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # keep pythonw from flashing consoles
+WINDOWS = sys.platform == "win32"
+
+DEFAULTS = {
+    "name": "ELUCIDATOR",
+    "host": "127.0.0.1",
+    "port": 8470,
+    "public_url": "https://pc.donald.cool",
+    "pulse_origins": ["https://donald.cool", "https://www.donald.cool"],
+    "public_pulse": True,
+    "roots": {},
+    "session_days": 30,
+    "password_hash": "",
+    "secret": "",
+}
+
+STATIC_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".js": "text/javascript; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+}
+
+CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
+       "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+
+
+# ---------------------------------------------------------------- files on disk
+
+def load_json(path, default):
+    try:
+        return json.loads(path.read_text("utf-8-sig"))  # -sig: PowerShell 5 writes a BOM
+    except FileNotFoundError:
+        return default
+
+
+def save_json(path, obj):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(obj, indent=2), "utf-8")
+    os.replace(tmp, path)
+
+
+def load_config():
+    cfg = dict(DEFAULTS)
+    cfg.update(load_json(CONFIG_PATH, {}))
+    if not cfg["secret"]:
+        cfg["secret"] = secrets.token_hex(32)
+        save_json(CONFIG_PATH, cfg)
+    return cfg
+
+
+def local_key():
+    """A key on disk that lets `console.py share` talk to the running server."""
+    try:
+        return LOCAL_KEY_PATH.read_text().strip()
+    except FileNotFoundError:
+        DATA.mkdir(parents=True, exist_ok=True)
+        key = secrets.token_hex(32)
+        LOCAL_KEY_PATH.write_text(key)
+        return key
+
+
+# ---------------------------------------------------------------- passwords and sessions
+
+def hash_password(password):
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, PBKDF2_ITERS)
+    return f"pbkdf2_sha256${PBKDF2_ITERS}${salt.hex()}${dk.hex()}"
+
+
+def check_password(password, stored):
+    try:
+        _, iters, salt, want = stored.split("$")
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), int(iters))
+    except ValueError:
+        return False
+    return hmac.compare_digest(dk.hex(), want)
+
+
+def sign(secret, text):
+    return hmac.new(secret.encode(), text.encode(), "sha256").hexdigest()
+
+
+def make_session(cfg):
+    exp = int(time.time()) + int(cfg["session_days"]) * 86400
+    return f"{exp}.{sign(cfg['secret'], f'session|{exp}')}", exp
+
+
+def valid_session(cfg, value):
+    exp, _, sig = (value or "").partition(".")
+    if not exp.isdigit() or int(exp) < time.time():
+        return False
+    return hmac.compare_digest(sig, sign(cfg["secret"], f"session|{exp}"))
+
+
+class Limiter:
+    """Five wrong passwords from one address locks that address out for 15 minutes."""
+
+    def __init__(self, tries=5, window=900):
+        self.tries, self.window = tries, window
+        self.fails = defaultdict(list)
+        self.lock = threading.Lock()
+
+    def _recent(self, ip):
+        cutoff = time.time() - self.window
+        self.fails[ip] = [t for t in self.fails[ip] if t > cutoff]
+        return self.fails[ip]
+
+    def blocked(self, ip):
+        with self.lock:
+            return len(self._recent(ip)) >= self.tries
+
+    def fail(self, ip):
+        with self.lock:
+            self._recent(ip).append(time.time())
+
+    def clear(self, ip):
+        with self.lock:
+            self.fails.pop(ip, None)
+
+
+# ---------------------------------------------------------------- activity log and share links
+
+class Activity:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.items = deque(maxlen=300)
+        try:
+            for line in ACTIVITY_PATH.read_text("utf-8").splitlines()[-300:]:
+                self.items.append(json.loads(line))
+        except (FileNotFoundError, ValueError):
+            pass
+
+    def add(self, kind, **info):
+        entry = {"t": round(time.time()), "kind": kind, **info}
+        with self.lock:
+            self.items.append(entry)
+            DATA.mkdir(parents=True, exist_ok=True)
+            if ACTIVITY_PATH.exists() and ACTIVITY_PATH.stat().st_size > 5_000_000:
+                os.replace(ACTIVITY_PATH, ACTIVITY_PATH.with_suffix(".old.jsonl"))
+            with ACTIVITY_PATH.open("a", encoding="utf-8") as f:
+                f.write(json.dumps(entry) + "\n")
+
+    def recent(self, n=100):
+        with self.lock:
+            return list(self.items)[-n:][::-1]
+
+
+class Shares:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.items = load_json(SHARES_PATH, {})
+
+    def _save(self):
+        save_json(SHARES_PATH, self.items)
+
+    def create(self, path, hours=72, max_downloads=0, note=""):
+        path = Path(path).resolve()
+        if not path.exists():
+            raise FileNotFoundError(str(path))
+        now = time.time()
+        item = {
+            "path": str(path),
+            "name": path.name or str(path),
+            "dir": path.is_dir(),
+            "created": round(now),
+            "expires": round(now + float(hours) * 3600) if hours else None,
+            "max": max(0, int(max_downloads or 0)),
+            "downloads": 0,
+            "note": str(note or "")[:200],
+        }
+        with self.lock:
+            token = secrets.token_urlsafe(9)
+            self.items[token] = item
+            self._prune()
+            self._save()
+        return token, item
+
+    def _prune(self):
+        """Forget links that ended more than 30 days ago."""
+        cutoff = time.time() - 30 * 86400
+        for token in [t for t, s in self.items.items() if s["expires"] and s["expires"] < cutoff]:
+            del self.items[token]
+
+    @staticmethod
+    def problem(item):
+        if item["expires"] and item["expires"] < time.time():
+            return "expired"
+        if item["max"] and item["downloads"] >= item["max"]:
+            return "used up"
+        if not Path(item["path"]).exists():
+            return "file gone"
+        return None
+
+    def get(self, token):
+        with self.lock:
+            item = self.items.get(token)
+            return dict(item) if item else None
+
+    def count(self, token):
+        with self.lock:
+            if token in self.items:
+                self.items[token]["downloads"] += 1
+                self._save()
+
+    def revoke(self, token):
+        with self.lock:
+            item = self.items.pop(token, None)
+            self._save()
+            return item
+
+    def all(self):
+        with self.lock:
+            return {t: dict(s) for t, s in self.items.items()}
+
+
+# ---------------------------------------------------------------- what the machine is
+
+def cpu_name():
+    if WINDOWS:
+        try:
+            import winreg
+            key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"HARDWARE\DESCRIPTION\System\CentralProcessor\0")
+            return winreg.QueryValueEx(key, "ProcessorNameString")[0].strip()
+        except OSError:
+            pass
+    try:
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            if line.startswith("model name"):
+                return line.split(":", 1)[1].strip()
+    except OSError:
+        pass
+    return platform.processor() or platform.machine()
+
+
+def os_name():
+    if WINDOWS:
+        build = int(platform.version().split(".")[-1] or 0)
+        name = "Windows 11" if build >= 22000 else f"Windows {platform.release()}"
+        edition = {"Professional": "Pro", "Core": "Home"}.get(platform.win32_edition() or "", platform.win32_edition() or "")
+        try:
+            import winreg
+            key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion")
+            release = winreg.QueryValueEx(key, "DisplayVersion")[0]
+        except OSError:
+            release = ""
+        return " ".join(x for x in (name, edition, release) if x)
+    if sys.platform == "darwin":
+        return "macOS " + platform.mac_ver()[0]
+    try:
+        return platform.freedesktop_os_release().get("PRETTY_NAME", "Linux")
+    except OSError:
+        return platform.system()
+
+
+def volume_label(mount):
+    if not WINDOWS:
+        return ""
+    try:
+        import ctypes
+        buf = ctypes.create_unicode_buffer(261)
+        if ctypes.windll.kernel32.GetVolumeInformationW(mount, buf, 261, None, None, None, None, 0):
+            return buf.value
+    except Exception:
+        pass
+    return ""
+
+
+def run_quiet(cmd, timeout=10):
+    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout,
+                          creationflags=NO_WINDOW).stdout
+
+
+def number(text):
+    try:
+        return float(text)
+    except (TypeError, ValueError):
+        return None
+
+
+def query_gpus():
+    exe = shutil.which("nvidia-smi")
+    if not exe:
+        return None
+    fields = "name,utilization.gpu,memory.used,memory.total,temperature.gpu,power.draw,fan.speed"
+    out = run_quiet([exe, f"--query-gpu={fields}", "--format=csv,noheader,nounits"], timeout=5)
+    gpus = []
+    for line in out.strip().splitlines():
+        p = [x.strip() for x in line.split(",")]
+        if len(p) >= 7:
+            gpus.append({"name": p[0].replace("NVIDIA GeForce ", ""), "util": number(p[1]),
+                         "mem_used": number(p[2]), "mem_total": number(p[3]),  # MiB
+                         "temp": number(p[4]), "power": number(p[5]), "fan": number(p[6])})
+    return gpus
+
+
+def query_disk_health():
+    """Physical drives and what Windows thinks of their health."""
+    if not WINDOWS:
+        return []
+    script = ("Get-PhysicalDisk | Select-Object FriendlyName, Size, "
+              "@{n='Media';e={\"$($_.MediaType)\"}}, @{n='Health';e={\"$($_.HealthStatus)\"}}, "
+              "@{n='Bus';e={\"$($_.BusType)\"}} | ConvertTo-Json -Compress")
+    out = run_quiet(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], timeout=30)
+    data = json.loads(out or "[]")
+    if isinstance(data, dict):
+        data = [data]
+    media = {"0": "?", "3": "HDD", "4": "SSD", "5": "SCM"}
+    health = {"0": "Healthy", "1": "Warning", "2": "Unhealthy", "5": "Unknown"}
+    return [{"name": d.get("FriendlyName"), "size": d.get("Size"),
+             "media": media.get(str(d.get("Media")), d.get("Media")),
+             "health": health.get(str(d.get("Health")), d.get("Health")),
+             "bus": d.get("Bus")} for d in data]
+
+
+class Monitor(threading.Thread):
+    """Samples the machine every 2 seconds and keeps the last 6 minutes."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.lock = threading.Lock()
+        self.history = deque(maxlen=180)
+        self.latest = {}
+        self.gpus = None
+        self.health = None
+        self.procs = {"cpu": [], "mem": []}
+        self.want_procs = 0
+        self._proc_cache = {}
+        self.info = {"os": os_name(), "cpu_name": cpu_name(), "psutil": psutil is not None}
+        if psutil:
+            self.info.update(cores=psutil.cpu_count(logical=False), threads=psutil.cpu_count(),
+                             boot=psutil.boot_time())
+
+    def run(self):
+        if not psutil:
+            return
+        psutil.cpu_percent(percpu=True)
+        net, disk, last = psutil.net_io_counters(), self._disk_io(), time.time()
+        tick = 0
+        while True:
+            time.sleep(2)
+            tick += 1
+            try:
+                now = time.time()
+                dt = max(now - last, 0.1)
+                cores = psutil.cpu_percent(percpu=True)
+                mem = psutil.virtual_memory()
+                swap = psutil.swap_memory()
+                net2, disk2 = psutil.net_io_counters(), self._disk_io()
+                freq = psutil.cpu_freq()
+                if tick % 2 == 1 and self.gpus is not False:
+                    gpus = query_gpus()
+                    self.gpus = gpus if gpus is not None else False  # False: no NVIDIA card, stop asking
+                sample = {
+                    "t": round(now),
+                    "cpu": round(sum(cores) / len(cores), 1),
+                    "per_core": cores,
+                    "freq": round(freq.current) if freq else None,
+                    "mem": {"used": mem.total - mem.available, "total": mem.total, "pct": mem.percent},
+                    "swap": {"used": swap.used, "total": swap.total},
+                    "rx": max(0, (net2.bytes_recv - net.bytes_recv) / dt),
+                    "tx": max(0, (net2.bytes_sent - net.bytes_sent) / dt),
+                    "dr": max(0, (disk2[0] - disk[0]) / dt) if disk and disk2 else None,
+                    "dw": max(0, (disk2[1] - disk[1]) / dt) if disk and disk2 else None,
+                    "gpus": self.gpus or [],
+                }
+                net, disk, last = net2, disk2, now
+                with self.lock:
+                    self.latest = sample
+                    g = sample["gpus"][0]["util"] if sample["gpus"] else None
+                    self.history.append([sample["t"], sample["cpu"], sample["mem"]["pct"],
+                                         round(sample["rx"]), round(sample["tx"]), g])
+                if self.want_procs > now:
+                    self._sample_procs()
+                if tick % 300 == 1:  # drive health every 10 minutes
+                    try:
+                        self.health = query_disk_health()
+                    except Exception:
+                        self.health = []
+            except Exception as e:
+                print("monitor:", repr(e), file=sys.stderr)
+
+    @staticmethod
+    def _disk_io():
+        try:
+            d = psutil.disk_io_counters()
+            return (d.read_bytes, d.write_bytes) if d else None
+        except Exception:
+            return None
+
+    def _sample_procs(self):
+        threads = psutil.cpu_count() or 1
+        rows, seen = [], set()
+        for p in psutil.process_iter(["name", "memory_info"]):
+            seen.add(p.pid)
+            if p.pid == 0 or p.info["name"] in ("System Idle Process", "Idle"):
+                continue
+            cached = self._proc_cache.setdefault(p.pid, p)
+            try:
+                cpu = cached.cpu_percent(None) / threads
+            except (psutil.Error, OSError):
+                continue
+            rss = p.info["memory_info"].rss if p.info["memory_info"] else 0
+            rows.append({"name": p.info["name"] or "?", "pid": p.pid, "cpu": round(cpu, 1), "mem": rss})
+        for pid in set(self._proc_cache) - seen:
+            del self._proc_cache[pid]
+        with self.lock:
+            self.procs = {"cpu": sorted(rows, key=lambda r: -r["cpu"])[:12],
+                          "mem": sorted(rows, key=lambda r: -r["mem"])[:12]}
+
+    def stats(self):
+        with self.lock:
+            return {**self.info, **self.latest, "now": time.time(), "history": list(self.history)}
+
+    def processes(self):
+        self.want_procs = time.time() + 30
+        with self.lock:
+            return dict(self.procs)
+
+    def storage(self, roots):
+        drives, seen = [], set()
+        if psutil:
+            for p in psutil.disk_partitions(all=False):
+                if "cdrom" in p.opts or not p.fstype or p.device in seen or p.fstype in ("squashfs", "tmpfs", "overlay"):
+                    continue
+                seen.add(p.device)
+                try:
+                    u = psutil.disk_usage(p.mountpoint)
+                except OSError:
+                    continue
+                drives.append({"mount": p.mountpoint, "fs": p.fstype, "label": volume_label(p.mountpoint),
+                               "total": u.total, "used": u.used, "free": u.free, "pct": u.percent})
+        shared = []
+        for name, path in roots.items():
+            try:
+                u = shutil.disk_usage(path)
+                shared.append({"name": name, "path": path, "free": u.free, "total": u.total})
+            except OSError:
+                shared.append({"name": name, "path": path, "missing": True})
+        return {"drives": drives, "health": self.health, "roots": shared}
+
+    def pulse(self):
+        with self.lock:
+            latest = self.latest
+        boot = self.info.get("boot")
+        return {"online": True, "os": self.info["os"],
+                "uptime": round(time.time() - boot) if boot else None,
+                "cpu": latest.get("cpu"), "mem": latest.get("mem", {}).get("pct")}
+
+
+# ---------------------------------------------------------------- the web server
+
+class App:
+    def __init__(self):
+        DATA.mkdir(parents=True, exist_ok=True)
+        self._cfg, self._mtime = None, None
+        self.shares = Shares()
+        self.activity = Activity()
+        self.limiter = Limiter()
+        self.monitor = Monitor()
+        self.local_key = local_key()
+
+    @property
+    def cfg(self):
+        """Re-read config.json when it changes, so a new password or folder needs no restart."""
+        mtime = CONFIG_PATH.stat().st_mtime if CONFIG_PATH.exists() else 0
+        if mtime != self._mtime:
+            self._cfg = load_config()
+            self._mtime = CONFIG_PATH.stat().st_mtime if CONFIG_PATH.exists() else 0
+        return self._cfg
+
+    def resolve(self, root, rel):
+        """A path inside one of the shared folders, or PermissionError."""
+        roots = self.cfg["roots"]
+        if root not in roots:
+            raise PermissionError("unknown folder")
+        base = Path(roots[root]).resolve()
+        target = (base / str(rel or "").lstrip("/\\")).resolve()
+        if target != base and base not in target.parents:
+            raise PermissionError("outside the shared folder")
+        return base, target
+
+
+class ZipStream:
+    """Lets zipfile write straight into the HTTP response."""
+
+    def __init__(self, out):
+        self.out = out
+
+    def write(self, b):
+        self.out.write(b)
+        return len(b)
+
+    def flush(self):
+        self.out.flush()
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "elucidator"
+    sys_version = ""
+
+    def log_message(self, fmt, *args):
+        pass
+
+    @property
+    def app(self):
+        return self.server.app
+
+    # -- who is asking
+
+    def client_ip(self):
+        return self.headers.get("CF-Connecting-IP") or self.client_address[0]
+
+    def where(self):
+        return {"ip": self.client_ip(), "country": self.headers.get("CF-IPCountry", "")}
+
+    def authed(self):
+        key = self.headers.get("X-Elu-Key")
+        if key and hmac.compare_digest(key, self.app.local_key):
+            return "local"
+        try:
+            jar = SimpleCookie(self.headers.get("Cookie", ""))
+        except CookieError:
+            return None
+        return "cookie" if COOKIE in jar and valid_session(self.app.cfg, jar[COOKIE].value) else None
+
+    # -- answering
+
+    def head(self, status, ctype, length=None, extra=None):
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        if length is not None:
+            self.send_header("Content-Length", str(length))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Content-Security-Policy", CSP)
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+
+    def send(self, status, body=b"", ctype="text/plain; charset=utf-8", extra=None):
+        self.head(status, ctype, len(body), extra)
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def json(self, obj, status=200, extra=None):
+        self.send(status, json.dumps(obj).encode(), "application/json", extra)
+
+    def redirect(self, where):
+        self.send(303, extra={"Location": where})
+
+    def static(self, name):
+        path = (WEB / name).resolve()
+        if path.parent != WEB.resolve() or not path.is_file() or path.suffix not in STATIC_TYPES:
+            return self.send(404, b"not found")
+        self.send(200, path.read_bytes(), STATIC_TYPES[path.suffix])
+
+    def body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > 65536:
+            raise ValueError("too big")
+        return json.loads(self.rfile.read(n) or b"{}")
+
+    # -- routing
+
+    def do_GET(self):
+        self.dispatch()
+
+    def do_HEAD(self):
+        self.dispatch()
+
+    def do_POST(self):
+        self.dispatch()
+
+    def dispatch(self):
+        try:
+            self.route()
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
+        except Exception as e:
+            print("error:", self.command, self.path, repr(e), file=sys.stderr)
+            try:
+                self.json({"error": "something broke on the PC"}, 500)
+            except Exception:
+                pass
+
+    def route(self):
+        url = urllib.parse.urlsplit(self.path)
+        path, query = url.path, dict(urllib.parse.parse_qsl(url.query))
+        get, post = self.command in ("GET", "HEAD"), self.command == "POST"
+
+        # anyone
+        if path == "/api/pulse" and get:
+            return self.pulse()
+        if path.startswith("/static/") and get:
+            return self.static(path[len("/static/"):])
+        if path in ("/favicon.ico", "/favicon.png") and get:
+            return self.static("favicon.png")
+        if path == "/robots.txt" and get:
+            return self.send(200, b"User-agent: *\nDisallow: /\n")
+        m = re.fullmatch(rf"/s/({TOKEN_RE})(/dl)?", path)
+        if m and get:
+            return self.download(m.group(1)) if m.group(2) else self.static("share.html")
+        m = re.fullmatch(rf"/api/s/({TOKEN_RE})", path)
+        if m and get:
+            return self.share_info(m.group(1))
+        if path == "/login" and get:
+            return self.redirect("/") if self.authed() else self.static("login.html")
+        if path == "/api/login" and post:
+            return self.login()
+
+        # owner only
+        who = self.authed()
+        if path == "/" and get:
+            return self.static("console.html") if who else self.redirect("/login")
+        if not path.startswith("/api/"):
+            return self.send(404, b"not found")
+        if not who:
+            return self.json({"error": "log in first"}, 401)
+        if post and who == "cookie" and self.headers.get("X-Elu") != "1":
+            return self.json({"error": "bad request"}, 403)  # blocks forms posted from other sites
+
+        cfg, mon = self.app.cfg, self.app.monitor
+        if get and path == "/api/me":
+            return self.json({"name": cfg["name"], "public_url": cfg["public_url"], "roots": list(cfg["roots"])})
+        if get and path == "/api/stats":
+            return self.json({"name": cfg["name"], **mon.stats()})
+        if get and path == "/api/storage":
+            return self.json(mon.storage(cfg["roots"]))
+        if get and path == "/api/procs":
+            return self.json(mon.processes())
+        if get and path == "/api/files":
+            return self.files(query.get("root", ""), query.get("path", ""))
+        if get and path == "/api/shares":
+            return self.list_shares()
+        if get and path == "/api/activity":
+            return self.json(self.app.activity.recent())
+        if post and path == "/api/shares":
+            return self.create_share(who)
+        if post and path == "/api/shares/revoke":
+            token = str(self.body().get("token", ""))
+            item = self.app.shares.revoke(token)
+            if item:
+                self.app.activity.add("link-revoked", name=item["name"], **self.where())
+            return self.json({"ok": bool(item)})
+        if post and path == "/api/logout":
+            return self.json({"ok": True}, extra={"Set-Cookie": f"{COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"})
+        if post and path == "/api/logout-all":
+            cfg = load_config()
+            cfg["secret"] = secrets.token_hex(32)
+            save_json(CONFIG_PATH, cfg)
+            self.app.activity.add("logout-all", **self.where())
+            return self.json({"ok": True})
+        return self.json({"error": "not found"}, 404)
+
+    # -- public
+
+    def pulse(self):
+        cfg = self.app.cfg
+        if not cfg["public_pulse"]:
+            return self.json({"error": "off"}, 404)
+        extra = {"Vary": "Origin"}
+        origin = self.headers.get("Origin")
+        if origin in cfg["pulse_origins"]:
+            extra["Access-Control-Allow-Origin"] = origin
+        self.json({"name": cfg["name"], **self.app.monitor.pulse()}, extra=extra)
+
+    def login(self):
+        app, cfg, ip = self.app, self.app.cfg, self.client_ip()
+        if app.limiter.blocked(ip):
+            return self.json({"error": "too many tries. wait 15 minutes."}, 429)
+        if not cfg["password_hash"]:
+            return self.json({"error": "no password yet. run: py console.py password"}, 503)
+        password = str(self.body().get("password", ""))
+        if not check_password(password, cfg["password_hash"]):
+            app.limiter.fail(ip)
+            app.activity.add("login-failed", **self.where())
+            time.sleep(1)
+            return self.json({"error": "wrong password"}, 401)
+        app.limiter.clear(ip)
+        app.activity.add("login", **self.where())
+        value, exp = make_session(cfg)
+        cookie = f"{COOKIE}={value}; Path=/; Max-Age={exp - int(time.time())}; HttpOnly; Secure; SameSite=Lax"
+        self.json({"ok": True}, extra={"Set-Cookie": cookie})
+
+    def share_info(self, token):
+        item = self.app.shares.get(token)
+        if not item:
+            return self.json({"error": "no such link"}, 404)
+        problem = Shares.problem(item)
+        if problem:
+            return self.json({"error": problem}, 410)
+        info = {"name": item["name"], "dir": item["dir"], "expires": item["expires"], "note": item["note"],
+                "left": item["max"] - item["downloads"] if item["max"] else None, "from": self.app.cfg["name"]}
+        if not item["dir"]:
+            info["size"] = Path(item["path"]).stat().st_size
+        self.json(info)
+
+    def download(self, token):
+        item = self.app.shares.get(token)
+        problem = Shares.problem(item) if item else "no such link"
+        if problem:
+            return self.send(410 if item else 404, f"this link doesn't work any more ({problem}).".encode())
+        path = Path(item["path"])
+        if item["dir"]:
+            return self.send_zip(token, item, path)
+        return self.send_file(token, item, path)
+
+    @staticmethod
+    def disposition(name):
+        plain = re.sub(r'[^A-Za-z0-9._ ()-]', "_", name) or "download"
+        return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{urllib.parse.quote(name)}"
+
+    def send_file(self, token, item, path):
+        size = path.stat().st_size
+        start, end, status = 0, size - 1, 200
+        m = re.fullmatch(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
+        if m and (m.group(1) or m.group(2)):
+            if m.group(1):
+                start = int(m.group(1))
+                end = min(int(m.group(2)), size - 1) if m.group(2) else size - 1
+            else:
+                start = max(0, size - int(m.group(2)))
+            if start > end or start >= size:
+                return self.send(416, extra={"Content-Range": f"bytes */{size}"})
+            status = 206
+        extra = {"Accept-Ranges": "bytes", "Content-Disposition": self.disposition(item["name"])}
+        if status == 206:
+            extra["Content-Range"] = f"bytes {start}-{end}/{size}"
+        self.head(status, "application/octet-stream", end - start + 1, extra)
+        if self.command == "HEAD":
+            return
+        if start == 0:  # a resumed download isn't a new one
+            self.app.shares.count(token)
+            self.app.activity.add("download", name=item["name"], **self.where())
+        with path.open("rb") as f:
+            f.seek(start)
+            left = end - start + 1
+            while left > 0:
+                chunk = f.read(min(1 << 20, left))
+                if not chunk:
+                    break
+                self.wfile.write(chunk)
+                left -= len(chunk)
+
+    def send_zip(self, token, item, path):
+        extra = {"Content-Disposition": self.disposition(item["name"] + ".zip"), "Connection": "close"}
+        self.close_connection = True
+        self.head(200, "application/zip", None, extra)
+        if self.command == "HEAD":
+            return
+        self.app.shares.count(token)
+        self.app.activity.add("download", name=item["name"] + ".zip", **self.where())
+        with zipfile.ZipFile(ZipStream(self.wfile), "w", zipfile.ZIP_STORED, allowZip64=True) as z:
+            for folder, _, names in os.walk(path):
+                for name in names:
+                    full = Path(folder) / name
+                    try:
+                        z.write(full, full.relative_to(path.parent).as_posix())
+                    except OSError:
+                        continue  # locked or vanished file: skip it, keep the rest
+
+    # -- owner
+
+    def files(self, root, rel):
+        roots = self.app.cfg["roots"]
+        if not roots:
+            return self.json({"roots": [], "entries": []})
+        root = root if root in roots else next(iter(roots))
+        try:
+            base, target = self.app.resolve(root, rel)
+        except PermissionError as e:
+            return self.json({"error": str(e)}, 403)
+        if not target.is_dir():
+            return self.json({"error": "not a folder"}, 404)
+        entries = []
+        with os.scandir(target) as it:
+            for entry in it:
+                try:
+                    st = entry.stat()
+                    is_dir = entry.is_dir()
+                except OSError:
+                    continue
+                entries.append({"name": entry.name, "dir": is_dir,
+                                "size": None if is_dir else st.st_size, "mtime": round(st.st_mtime)})
+                if len(entries) >= 2000:
+                    break
+        entries.sort(key=lambda e: (not e["dir"], e["name"].lower()))
+        here = target.relative_to(base).as_posix()
+        self.json({"roots": list(roots), "root": root, "path": "" if here == "." else here, "entries": entries})
+
+    def create_share(self, who):
+        data = self.body()
+        try:
+            if who == "local" and data.get("abs"):
+                path = Path(data["abs"])  # from `console.py share` on the PC itself: any file it can read
+            else:
+                _, path = self.app.resolve(str(data.get("root", "")), str(data.get("path", "")))
+            token, item = self.app.shares.create(path, data.get("hours", 72), data.get("max", 0), data.get("note", ""))
+        except PermissionError as e:
+            return self.json({"error": str(e)}, 403)
+        except FileNotFoundError:
+            return self.json({"error": "file not found"}, 404)
+        except (TypeError, ValueError):
+            return self.json({"error": "bad settings"}, 400)
+        self.app.activity.add("link-made", name=item["name"], **self.where())
+        self.json({"token": token, "url": f"{self.app.cfg['public_url']}/s/{token}", **item})
+
+    def list_shares(self):
+        base = self.app.cfg["public_url"]
+        rows = []
+        for token, item in self.app.shares.all().items():
+            problem = Shares.problem(item)
+            item.pop("path")  # the page only needs the name
+            rows.append({"token": token, "url": f"{base}/s/{token}", "problem": problem, **item})
+        rows.sort(key=lambda r: -r["created"])
+        self.json(rows)
+
+
+# ---------------------------------------------------------------- command line
+
+def serve():
+    app = App()
+    cfg = app.cfg
+    if sys.stderr is None:  # started by pythonw: send messages to a log file
+        sys.stdout = sys.stderr = open(DATA / "console.log", "a", buffering=1, encoding="utf-8")
+    app.monitor.start()
+    server = ThreadingHTTPServer((cfg["host"], int(cfg["port"])), Handler)
+    server.daemon_threads = True
+    server.app = app
+    print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} console on http://{cfg['host']}:{cfg['port']} "
+          f"(public: {cfg['public_url']})")
+    if not cfg["password_hash"]:
+        print("no password set yet: run  py console.py password")
+    if psutil is None:
+        print("psutil is missing, so hardware numbers are off: py -m pip install psutil")
+    server.serve_forever()
+
+
+def set_password():
+    while True:
+        pw = getpass.getpass("new console password (12+ characters): ")
+        if len(pw) < 12:
+            print("too short. a few random words works well.")
+            continue
+        if pw != getpass.getpass("again: "):
+            print("those didn't match.")
+            continue
+        break
+    cfg = load_config()
+    cfg["password_hash"] = hash_password(pw)
+    cfg["secret"] = secrets.token_hex(32)
+    save_json(CONFIG_PATH, cfg)
+    print("password saved. every browser has been signed out.")
+
+
+def logout_all():
+    cfg = load_config()
+    cfg["secret"] = secrets.token_hex(32)
+    save_json(CONFIG_PATH, cfg)
+    print("every browser has been signed out.")
+
+
+def make_link(args):
+    cfg = load_config()
+    urls = []
+    for raw in args.paths:
+        path = Path(raw).resolve()
+        if not path.exists():
+            print(f"not found: {raw}")
+            continue
+        body = json.dumps({"abs": str(path), "hours": args.hours, "max": args.max, "note": args.note}).encode()
+        request = urllib.request.Request(f"http://127.0.0.1:{cfg['port']}/api/shares", data=body, method="POST",
+                                         headers={"Content-Type": "application/json", "X-Elu-Key": local_key()})
+        try:  # through the running console, so it stays the only writer of shares.json
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            url = json.loads(opener.open(request, timeout=10).read())["url"]
+        except OSError:  # console not running: write the link directly
+            token, _ = Shares().create(path, args.hours, args.max, args.note)
+            url = f"{cfg['public_url']}/s/{token}"
+        print(f"{path.name}\n  {url}")
+        urls.append(url)
+    if args.copy and urls and WINDOWS:
+        subprocess.run("clip", input="\n".join(urls), text=True, creationflags=NO_WINDOW)
+        print("copied to the clipboard.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Elucidator console")
+    sub = parser.add_subparsers(dest="cmd")
+    sub.add_parser("serve")
+    sub.add_parser("password")
+    sub.add_parser("logout-all")
+    share = sub.add_parser("share")
+    share.add_argument("paths", nargs="+")
+    share.add_argument("--hours", type=float, default=72, help="0 = never expires")
+    share.add_argument("--max", type=int, default=0, help="most downloads, 0 = no limit")
+    share.add_argument("--note", default="")
+    share.add_argument("--copy", action="store_true", help="copy the link to the clipboard")
+    args = parser.parse_args()
+    if args.cmd == "password":
+        set_password()
+    elif args.cmd == "logout-all":
+        logout_all()
+    elif args.cmd == "share":
+        make_link(args)
+    else:
+        serve()
+
+
+if __name__ == "__main__":
+    main()

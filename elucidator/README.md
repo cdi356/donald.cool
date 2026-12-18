@@ -1,0 +1,93 @@
+# elucidator console
+
+A password-locked console for Elucidator (the home PC), served at **pc.donald.cool**.
+
+| page | what |
+|------|------|
+| 400 system | OS, CPU, RAM, GPU (NVIDIA), network, disk activity, last 6 minutes as sparklines |
+| 410 storage | every drive: space used and free, label, and Windows' health verdict for each physical disk |
+| 420 files | browse the shared folders and make a share link for any file or folder |
+| 430 links | every share link: downloads, time left, copy, delete |
+| 440 activity | logins, wrong passwords, downloads and links made, with IP and country |
+| 450 processes | busiest and biggest programs |
+| 490 settings | log out, or log out every browser |
+
+**Share links** look like `https://pc.donald.cool/s/Ab3dE...`. Whoever gets one can download that one file
+(or folder, as a .zip) without the password. A link can end after a set time or number of downloads.
+Downloads can be resumed.
+
+**donald.cool** itself stays on GitHub Pages. Its front page asks `pc.donald.cool/api/pulse` whether
+the PC is on, and shows uptime, CPU and memory. That's the only thing the console shares without the password.
+Turn it off with `"public_pulse": false` in config.json.
+
+## How it fits together
+
+```
+browser ──https──> Cloudflare ──tunnel──> cloudflared (Windows service) ──> 127.0.0.1:8470  console.py
+                                                                       └──> 127.0.0.1:8480  game (host.py)
+```
+
+The console only listens on 127.0.0.1, so nothing on your network can reach it directly and no router ports are opened.
+Cloudflare handles HTTPS.
+
+## Setting it up on Elucidator
+
+You need about 20 minutes. donald.cool must show **Active** in Cloudflare before step 4 will work.
+Steps 1–3 work either way.
+
+1. **Git.** Open PowerShell as administrator and run
+   `winget install -e --id Git.Git`, then close and reopen PowerShell (as administrator again).
+2. **Get the code.**
+   ```
+   git clone https://github.com/cdi356/donald.cool C:\donald.cool
+   cd C:\donald.cool\elucidator
+   ```
+   (Until this branch is merged into main, add `-b main-eqrfex` after `clone`.)
+3. **Run the setup.**
+   ```
+   powershell -ExecutionPolicy Bypass -File .\setup.ps1
+   ```
+   It installs Python and psutil, asks which folder to share, sets the password, starts the console at
+   boot, turns off sleep, and adds **Send to → donald.cool link** to the right-click menu.
+   If it installs Python, it asks you to reopen PowerShell and run it again.
+   When it's done, open http://127.0.0.1:8470 on Elucidator and log in.
+4. **The tunnel.** In Cloudflare: Zero Trust → Networks → Tunnels → Create a tunnel → Cloudflared →
+   name it `elucidator` → Windows. Copy the `cloudflared.exe service install …` command and run it in the
+   administrator PowerShell. **It contains a secret token: don't paste it anywhere else, including chat.**
+   Then add a public hostname: subdomain `pc`, domain `donald.cool`, service HTTP, URL `127.0.0.1:8470`.
+   Later, for the game, add another: subdomain `play`, URL `127.0.0.1:8480`.
+5. **Check it.** On your phone with Wi-Fi off, open https://pc.donald.cool, log in, make a link to
+   something in the Share folder, and open the link in a private tab.
+
+## Day to day
+
+- **Share a file from the PC:** right-click it → Send to → donald.cool link. The link is copied.
+  Or: `py console.py share "D:\clips\thing.mp4" --hours 24 --max 3 --copy`
+- **Share from your phone:** log in, page 420, tap **link** next to a file.
+- **Change the password:** `py console.py password` (signs every browser out).
+- **Lost your phone:** page 490 → log out every browser, or `py console.py logout-all`.
+- **Add a shared folder:** add it under `"roots"` in `config.json`. The console picks up the change without a restart.
+  Use forward slashes: `"games": "D:/Games"`.
+- **Logs:** `data\console.log`. **Links and history:** `data\shares.json`, `data\activity.jsonl`.
+- **Update:** `cd C:\donald.cool; git pull`, then in Task Scheduler end and run "Elucidator Console"
+  (or just restart the PC).
+
+## Security notes
+
+- Passwords are stored as a PBKDF2 hash (600k rounds). Five wrong guesses from one IP locks that IP out for 15 minutes.
+- Sessions are signed cookies (HttpOnly, Secure, 30 days). Changing the password or "log out every browser" voids them all.
+- File browsing and links made from the website only reach the folders listed in `roots`. Links made on the PC itself
+  (Send to, or `console.py share`) can point anywhere, since you're at the machine.
+- config.json, data/ and the tunnel token are never committed. This code is public on GitHub, which is fine:
+  nothing in it is secret.
+- Optional extra layer: a free Cloudflare rate-limiting rule on `pc.donald.cool/api/login`.
+
+## Files
+
+```
+console.py          the server, stdlib + psutil
+setup.ps1           one-time Windows setup
+config.example.json what config.json looks like
+web/                the pages (teletext style, no frameworks)
+IDEAS.md            what to build next
+```

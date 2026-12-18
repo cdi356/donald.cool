@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>elucidator</title>
+    <link rel="stylesheet" href="/static/console.css">
+    <link rel="icon" type="image/png" href="/static/favicon.png">
+</head>
+<body>
+
+<header class="status">
+    <label>P<input id="page" value="400" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Page number"></label>
+    <a href="#400" id="title">elucidator</a>
+    <span id="clock"></span>
+</header>
+
+<main>
+    <section data-page="400">
+        <h2>system <small id="state">…</small></h2>
+        <div id="system"><p class="dim">waiting for the PC…</p></div>
+        <ul class="index gap">
+            <li><a href="#410" data-page="410">storage<i></i></a></li>
+            <li><a href="#420" data-page="420">files &amp; sharing<i></i></a></li>
+            <li><a href="#430" data-page="430">share links<i></i></a></li>
+            <li><a href="#440" data-page="440">activity<i></i></a></li>
+            <li><a href="#450" data-page="450">processes<i></i></a></li>
+            <li><a href="#490" data-page="490">settings<i></i></a></li>
+        </ul>
+    </section>
+
+    <section data-page="410" hidden>
+        <h2>storage</h2>
+        <div id="storage"></div>
+    </section>
+
+    <section data-page="420" hidden>
+        <h2>files</h2>
+        <div id="files"></div>
+    </section>
+
+    <section data-page="430" hidden>
+        <h2>share links</h2>
+        <div id="links"></div>
+    </section>
+
+    <section data-page="440" hidden>
+        <h2>activity</h2>
+        <div id="activity"></div>
+    </section>
+
+    <section data-page="450" hidden>
+        <h2>processes</h2>
+        <div id="procs"></div>
+    </section>
+
+    <section data-page="490" hidden>
+        <h2>settings</h2>
+        <p>signed in on this browser for 30 days.</p>
+        <p class="gap"><button class="btn alt" id="logout">log out</button></p>
+        <p><button class="btn red" id="logout-all">log out every browser</button></p>
+        <p class="gap dim wrap">change the password or the shared folders on the PC: see elucidator/README.md.</p>
+    </section>
+</main>
+
+<p id="notice" role="status"></p>
+
+<nav class="keys">
+    <a href="#400">system</a>
+    <a href="#410">storage</a>
+    <a href="#420">files</a>
+    <a href="#430">links</a>
+</nav>
+
+<script src="/static/common.js"></script>
+<script src="/static/console.js"></script>
+</body>
+</html>
