@@ -242,6 +242,29 @@ class Shares:
             self._save()
         return token, item
 
+    def create_pack(self, paths, name, hours=72, max_downloads=0, note=""):
+        """One link for several files (a beat pack): each can be played and downloaded, or all as a zip."""
+        paths = [str(Path(p).resolve()) for p in paths if Path(p).is_file()][:200]
+        if not paths:
+            raise FileNotFoundError("no files")
+        now = time.time()
+        item = {
+            "path": paths[0], "pack": paths,
+            "name": str(name or "").strip()[:80] or f"{len(paths)} files",
+            "dir": False,
+            "created": round(now),
+            "expires": round(now + float(hours) * 3600) if hours else None,
+            "max": max(0, int(max_downloads or 0)),
+            "downloads": 0,
+            "note": str(note or "")[:200],
+        }
+        with self.lock:
+            token = secrets.token_urlsafe(9)
+            self.items[token] = item
+            self._prune()
+            self._save()
+        return token, item
+
     def _prune(self):
         """Forget links that ended more than 30 days ago."""
         cutoff = time.time() - 30 * 86400
@@ -254,7 +277,7 @@ class Shares:
             return "expired"
         if item["max"] and item["downloads"] >= item["max"]:
             return "used up"
-        if not Path(item["path"]).exists():
+        if not any(Path(p).exists() for p in item.get("pack") or [item["path"]]):
             return "file gone"
         return None
 
@@ -300,9 +323,13 @@ def normalize_code(text):
 _sim_cache = {"path": None, "mtime": None, "access": None}
 
 
+def sim_folder(cfg):
+    return Path(cfg.get("sim_dir") or HERE.parent.parent / "the-simulation")
+
+
 def sim_access(cfg):
     """The sim's own codes (runtime/server.json), so the console can sign people in to the sim for them."""
-    folder = Path(cfg.get("sim_dir") or HERE.parent.parent / "the-simulation")
+    folder = sim_folder(cfg)
     path = folder / "runtime" / "server.json"
     try:
         mtime = path.stat().st_mtime
@@ -319,6 +346,104 @@ def sim_cookie(access, role):
     """The cookie the sim itself hands out after its own code page (see netplay.token)."""
     tok = hmac.new(access["secret"].encode(), f"{role}:{access[role]}".encode(), "sha256").hexdigest()
     return f"sim={role}.{tok}"
+
+
+class SimRunner:
+    """Starts and stops the sim's server (serve.py --online) on the PC. It's off until donald switches it on,
+    including after a reboot, so nobody can join while he isn't around to start it."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.proc = None
+        self.since = None
+        self.log = None
+
+    @staticmethod
+    def port(cfg):
+        return int(str(cfg["play_target"]).rpartition(":")[2])
+
+    @staticmethod
+    def answering(cfg):
+        try:
+            socket.create_connection(("127.0.0.1", SimRunner.port(cfg)), timeout=0.5).close()
+            return True
+        except OSError:
+            return False
+
+    def status(self, cfg):
+        with self.lock:
+            mine = self.proc is not None and self.proc.poll() is None
+            if self.proc is not None and not mine:
+                self.proc, self.since = None, None  # it stopped or crashed
+        up = self.answering(cfg)
+        folder = sim_folder(cfg)
+        if up and not mine and self.leftover() is not None:
+            mine = True  # started by this console before it restarted: still ours to stop
+        return {"running": up, "managed": mine, "since": self.since if self.proc else load_json(DATA / "sim.json", {}).get("since"),
+                "starting": mine and not up, "found": (folder / "serve.py").exists(), "folder": str(folder)}
+
+    def start(self, cfg):
+        folder = sim_folder(cfg)
+        if not (folder / "serve.py").exists():
+            raise FileNotFoundError(f"can't find the sim at {folder}")
+        with self.lock:
+            if self.proc is not None and self.proc.poll() is None:
+                return
+            if self.answering(cfg):
+                raise RuntimeError("something else is already using the sim's port (a host.py window?)")
+            DATA.mkdir(parents=True, exist_ok=True)
+            self.log = open(DATA / "sim.log", "a", encoding="utf-8")
+            self.log.write(f"\n--- started {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
+            self.log.flush()
+            self.proc = subprocess.Popen([sys.executable, "serve.py", str(self.port(cfg)), "--online"], cwd=folder,
+                                         stdout=self.log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
+            self.since = time.time()
+            save_json(DATA / "sim.json", {"pid": self.proc.pid, "since": self.since})
+
+    @staticmethod
+    def leftover():
+        """A sim this console started before it restarted, still running."""
+        info = load_json(DATA / "sim.json", {})
+        if not psutil or not info.get("pid"):
+            return None
+        try:
+            p = psutil.Process(info["pid"])
+            return p if "serve.py" in " ".join(p.cmdline()) else None
+        except (psutil.Error, OSError):
+            return None
+
+    def stop(self):
+        with self.lock:
+            proc, self.proc, self.since = self.proc, None, None
+        if proc and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+        elif (old := self.leftover()) is not None:
+            old.terminate()
+            try:
+                old.wait(timeout=10)
+            except psutil.Error:
+                old.kill()
+        (DATA / "sim.json").unlink(missing_ok=True)
+        if self.log:
+            self.log.close()
+            self.log = None
+
+    def players(self, cfg):
+        """Who's in the world, asked of the sim as its operator."""
+        access = sim_access(cfg)
+        if not access or not self.answering(cfg):
+            return []
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port(cfg)}/players",
+                                     headers={"Cookie": sim_cookie(access, "operator")})
+        try:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            return json.loads(opener.open(req, timeout=2).read())
+        except (OSError, ValueError):
+            return []
 
 
 class Invites:
@@ -626,6 +751,7 @@ class App:
         self._cfg, self._mtime = None, None
         self.shares = Shares()
         self.invites = Invites()
+        self.sim = SimRunner()
         self.activity = Activity()
         self.limiter = Limiter()
         self.code_limiter = Limiter(tries=10)  # wrong invite codes, per address
@@ -652,6 +778,22 @@ class App:
         if target != base and base not in target.parents:
             raise PermissionError("outside the shared folder")
         return base, target
+
+
+def flat_entries(paths):
+    """Files for a flat zip, with clashing names numbered: kick.wav, kick (2).wav."""
+    entries, used = [], set()
+    for path in paths:
+        path = Path(path)
+        if not path.is_file():
+            continue
+        name, n = path.name, 2
+        while name.lower() in used:
+            name = f"{path.stem} ({n}){path.suffix}"
+            n += 1
+        used.add(name.lower())
+        entries.append((path, name))
+    return entries
 
 
 def folder_entries(path):
@@ -792,6 +934,9 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(rf"/s/({TOKEN_RE})(/dl)?", path)
         if m and get:
             return self.download(m.group(1)) if m.group(2) else self.static("share.html")
+        m = re.fullmatch(rf"/s/({TOKEN_RE})/t/(\d+)(/dl)?", path)
+        if m and get:  # one track of a link: played on the page, or downloaded on its own
+            return self.track(m.group(1), int(m.group(2)), bool(m.group(3)))
         m = re.fullmatch(rf"/api/s/({TOKEN_RE})", path)
         if m and get:
             return self.share_info(m.group(1))
@@ -838,6 +983,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(self.app.activity.recent())
         if post and path == "/api/shares":
             return self.create_share(who)
+        if get and path == "/api/sim":
+            return self.json({**self.app.sim.status(cfg), "players": self.app.sim.players(cfg)})
+        if post and path == "/api/sim":
+            action = str(self.body().get("action", ""))
+            try:
+                if action in ("stop", "restart"):
+                    self.app.sim.stop()
+                    if action == "stop":
+                        self.app.activity.add("sim-stopped", **self.where())
+                if action in ("start", "restart"):
+                    self.app.sim.start(cfg)
+                    self.app.activity.add("sim-started", **self.where())
+            except (OSError, RuntimeError) as e:
+                return self.json({"error": str(e)}, 409)
+            return self.json(self.app.sim.status(cfg))
         if get and path == "/api/invites":
             return self.list_invites()
         if post and path == "/api/invites":
@@ -908,9 +1068,38 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"error": problem}, 410)
         info = {"name": item["name"], "dir": item["dir"], "expires": item["expires"], "note": item["note"],
                 "left": item["max"] - item["downloads"] if item["max"] else None, "from": self.app.cfg["name"]}
-        if not item["dir"]:
-            info["size"] = Path(item["path"]).stat().st_size
+        if item.get("pack"):
+            info["tracks"] = []
+            for i, p in enumerate(item["pack"]):
+                p = Path(p)
+                if p.is_file():
+                    info["tracks"].append({"i": i, "name": p.name, "size": p.stat().st_size,
+                                           "audio": p.suffix.lower() in AUDIO_TYPES})
+            info["size"] = sum(t["size"] for t in info["tracks"])
+        elif not item["dir"]:
+            path = Path(item["path"])
+            info["size"] = path.stat().st_size
+            info["audio"] = path.suffix.lower() in AUDIO_TYPES
         self.json(info)
+
+    def track(self, token, i, download):
+        item = self.app.shares.get(token)
+        problem = Shares.problem(item) if item else "no such link"
+        if problem:
+            return self.send(410 if item else 404, f"this link doesn't work any more ({problem}).".encode())
+        files = item.get("pack") or ([] if item["dir"] else [item["path"]])
+        if i >= len(files) or not Path(files[i]).is_file():
+            return self.send(404, b"not found")
+        path = Path(files[i])
+        if download:
+            def counted():
+                self.app.shares.count(token)
+                self.app.activity.add("download", name=f"{path.name} ({item['name']})", **self.where())
+            return self.send_file(path, path.name, counted)
+        kind = AUDIO_TYPES.get(path.suffix.lower())
+        if not kind:
+            return self.send(404, b"not playable")
+        self.send_file(path, path.name, inline_type=kind)  # previews don't count as downloads
 
     def download(self, token):
         item = self.app.shares.get(token)
@@ -921,8 +1110,10 @@ class Handler(BaseHTTPRequestHandler):
 
         def counted():
             self.app.shares.count(token)
-            self.app.activity.add("download", name=item["name"] + (".zip" if item["dir"] else ""), **self.where())
+            self.app.activity.add("download", name=item["name"] + (".zip" if item["dir"] or item.get("pack") else ""), **self.where())
 
+        if item.get("pack"):
+            return self.send_zip(item["name"] + ".zip", flat_entries(item["pack"]), counted)
         if item["dir"]:
             return self.send_zip(item["name"] + ".zip", folder_entries(path), counted)
         return self.send_file(path, item["name"], counted)
@@ -1071,7 +1262,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             up = socket.create_connection((host, int(port)), timeout=10)
         except OSError:
-            return self.send(502, b"the sim isn't running on the PC right now.")
+            return self.send(503, b"the sim is switched off right now.")
         up.settimeout(None)
         upgrade = "upgrade" in (self.headers.get("Connection") or "").lower()
         lines = [f"{self.command} {self.path} HTTP/1.1"]
@@ -1177,20 +1368,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def zip_picks(self, root, rels):
         """Several picked files as one .zip, flat, with clashing names numbered."""
-        entries, used = [], set()
+        paths = []
         for rel in rels[:500]:
             try:
-                _, path = self.app.resolve(root, rel)
+                paths.append(self.app.resolve(root, rel)[1])
             except PermissionError:
                 continue
-            if not path.is_file():
-                continue
-            name, n = path.name, 2
-            while name.lower() in used:
-                name = f"{path.stem} ({n}){path.suffix}"
-                n += 1
-            used.add(name.lower())
-            entries.append((path, name))
+        entries = flat_entries(paths)
         if not entries:
             return self.json({"error": "nothing to zip"}, 404)
         log = lambda: self.app.activity.add("fetched", name=f"{len(entries)} files as .zip", **self.where())
@@ -1227,11 +1411,17 @@ class Handler(BaseHTTPRequestHandler):
     def create_share(self, who):
         data = self.body()
         try:
-            if who == "local" and data.get("abs"):
-                path = Path(data["abs"])  # from `console.py share` on the PC itself: any file it can read
+            if isinstance(data.get("items"), list):  # a pack: several picked files behind one link
+                paths = [self.app.resolve(str(it.get("root", "")), str(it.get("path", "")))[1]
+                         for it in data["items"][:200] if isinstance(it, dict)]
+                token, item = self.app.shares.create_pack(paths, data.get("name", ""), data.get("hours", 72),
+                                                          data.get("max", 0), data.get("note", ""))
             else:
-                _, path = self.app.resolve(str(data.get("root", "")), str(data.get("path", "")))
-            token, item = self.app.shares.create(path, data.get("hours", 72), data.get("max", 0), data.get("note", ""))
+                if who == "local" and data.get("abs"):
+                    path = Path(data["abs"])  # from `console.py share` on the PC itself: any file it can read
+                else:
+                    _, path = self.app.resolve(str(data.get("root", "")), str(data.get("path", "")))
+                token, item = self.app.shares.create(path, data.get("hours", 72), data.get("max", 0), data.get("note", ""))
         except PermissionError as e:
             return self.json({"error": str(e)}, 403)
         except FileNotFoundError:
@@ -1239,6 +1429,7 @@ class Handler(BaseHTTPRequestHandler):
         except (TypeError, ValueError):
             return self.json({"error": "bad settings"}, 400)
         self.app.activity.add("link-made", name=item["name"], **self.where())
+        item = {k: v for k, v in item.items() if k not in ("path", "pack")} | {"count": len(item.get("pack") or [1])}
         self.json({"token": token, "url": f"{self.app.cfg['public_url']}/s/{token}", **item})
 
     def list_shares(self):
@@ -1247,6 +1438,7 @@ class Handler(BaseHTTPRequestHandler):
         for token, item in self.app.shares.all().items():
             problem = Shares.problem(item)
             item.pop("path")  # the page only needs the name
+            item["count"] = len(item.pop("pack", None) or [])
             rows.append({"token": token, "url": f"{base}/s/{token}", "problem": problem, **item})
         rows.sort(key=lambda r: -r["created"])
         self.json(rows)

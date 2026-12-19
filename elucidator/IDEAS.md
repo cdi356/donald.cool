@@ -7,18 +7,14 @@ Roughly in the order I'd build them. ★ = small job on top of what's already th
 1. **★ Power buttons** (page 460): lock, sleep, restart, shut down, each with a confirm.
    Shutting down from your phone is handy. The catch: nothing can turn the PC back *on*
    remotely unless another always-on device (router, Pi) sends Wake-on-LAN.
-2. **★ Game server control** on page 460: start and stop `host.py`, see who's connected.
-   The lock and invites are done; starting the game from your phone is the missing piece.
-3. **Drop box links**: the opposite of a share link. Send someone a link and they *upload* files
-   into a folder on Elucidator. Needs chunked uploads, because Cloudflare caps a single request at 100 MB.
-4. **★ Alerts to your phone** through a Discord webhook or ntfy.sh: disk over 90%, GPU over 85°C,
+2. **★ Alerts to your phone** through a Discord webhook or ntfy.sh: disk over 90%, GPU over 85°C,
    a login from a new country, the PC came back after a crash or power cut.
-5. **★ Two-factor login**: TOTP codes from an authenticator app, built from the standard library alone.
+3. **★ Two-factor login**: TOTP codes from an authenticator app, built from the standard library alone.
 
 ## nice to have
 
-- **★ Play on share links**: the console's audio player works only when logged in. The public share page
-  could play audio and video too, so a friend can hear a beat before downloading it.
+- **★ Who listened**: on a beat pack, see which beats got played and for how long.
+- **★ Save and load sim worlds** from page 460, so a build session survives a restart.
 - **Sample tags and favourites** kept on the PC, plus BPM and key read from file names
   (`dark pad 90bpm Cmin.wav`), with a filter.
 - **Drag to the DAW**: on the laptop, a small helper that saves picks straight into the DAW's sample folder.
@@ -41,3 +37,7 @@ Roughly in the order I'd build them. ★ = small job on top of what's already th
   for `/s/*` and `/api/pulse` so share links and the front-page light keep working.
 - **A real custom offline page** when the PC is off, instead of Cloudflare's error.
   The donald.cool front page already handles this, since it's on GitHub Pages.
+
+## decided against
+
+- **Drop box links** (friends uploading files to the PC): too easy a way in for something nasty.

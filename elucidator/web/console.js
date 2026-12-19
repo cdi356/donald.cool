@@ -143,7 +143,7 @@ async function showStorage() {
 
 // ---------- 420 files, with the sample player
 
-const files = { root: null, path: "", sharing: null, query: "", results: null };
+const files = { root: null, path: "", sharing: null, query: "", results: null, packing: false };
 const AUDIO = /\.(wav|mp3|flac|ogg|opus|m4a|aac|aif|aiff)$/i;
 const isAudio = (name) => AUDIO.test(name);
 const join = (...parts) => parts.filter(Boolean).join("/");
@@ -341,6 +341,7 @@ function drawPlayer() {
         parts.push(el("p", { class: "row" },
             el("span", { class: "magenta grow" }, `${picks.size} picked`),
             el("button", { class: "link", onclick: downloadPicks }, "get .zip"),
+            el("button", { class: "link", onclick: () => { files.packing = true; location.hash = "420"; drawFiles(); window.scrollTo(0, 0); } }, "share"),
             el("button", { class: "link", onclick: () => { if (confirm("clear your picks?")) { picks.clear(); localStorage.removeItem("elu-picks"); drawPlayer(); drawFiles(); } } }, "clear")));
     }
     box.replaceChildren(...parts);
@@ -365,6 +366,37 @@ document.addEventListener("keydown", (e) => {
     else return;
     e.preventDefault();
 });
+
+// One link for all your picks: whoever opens it can play each one, and download one or all.
+function packPanel() {
+    const name = el("input", { maxlength: 80, value: "beats" });
+    const hours = el("select", {}, options(EXPIRY, 168));
+    const limit = el("select", {}, options(LIMIT, 0));
+    const note = el("input", { maxlength: 200, placeholder: "optional, shows on the page" });
+    const result = el("div");
+    const items = [...picks.keys()].map((k) => { const [root, path] = k.split("\n"); return { root, path }; });
+    const make = async () => {
+        try {
+            const link = await api("/api/shares", { items, name: name.value, hours: Number(hours.value), max: Number(limit.value), note: note.value });
+            result.replaceChildren(
+                el("p", { class: "gap green" }, `link ready, ${link.count} file${link.count === 1 ? "" : "s"}:`),
+                el("p", { class: "wrap" }, el("a", { href: link.url, target: "_blank", rel: "noopener" }, link.url)),
+                el("button", { class: "btn", onclick: () => copyText(link.url, notice) }, "copy link"),
+            );
+            copyText(link.url, notice);
+        } catch (e) { fail(e); }
+    };
+    return el("div", { class: "panel" },
+        el("p", { class: "row" }, el("span", { class: "magenta" }, "share your picks"), el("span", { class: "grow" }), el("span", {}, `${picks.size} file${picks.size === 1 ? "" : "s"}`)),
+        el("p", { class: "dim wrap" }, "one link: they can play each one, and download one or all."),
+        el("label", { class: "field" }, el("span", {}, "name"), name),
+        el("label", { class: "field" }, el("span", {}, "expires"), hours),
+        el("label", { class: "field" }, el("span", {}, "limit"), limit),
+        el("label", { class: "field" }, el("span", {}, "note"), note),
+        el("button", { class: "btn", onclick: make }, "make link"),
+        el("button", { class: "btn alt", onclick: () => { files.packing = false; drawFiles(); } }, "close"),
+        result);
+}
 
 // ---- the file list
 
@@ -446,7 +478,10 @@ function drawFiles() {
     for (const s of shown) list.push(...fileRow(s.entry, s.path, queue));
     if (!shown.length) list.push(el("p", { class: "dim" }, files.results ? "nothing matches." : "empty folder. drop files here on the PC."));
     const hint = queue.length ? el("p", { class: "dim hint" }, "tap a sound to hear it. + picks it. ↑↓ space on a keyboard.") : null;
-    fill("files", tabs, searchForm, crumbs, hint, el("p", { class: "entry" }), list);
+    // keep the same panel while it's open, so playing a sound doesn't wipe what you typed
+    if (!files.packing || !picks.size) files.packEl = null;
+    else files.packEl ||= packPanel();
+    fill("files", files.packEl, tabs, searchForm, crumbs, hint, el("p", { class: "entry" }), list);
     if (files.query && document.activeElement === document.body) search.blur();
 }
 
@@ -463,7 +498,8 @@ async function showLinks() {
             : el("span", { class: "green" }, s.expires ? "ends in " + duration(s.expires - now) : "never ends");
         const used = s.max ? `${s.downloads}/${s.max} dl` : `${s.downloads} dl`;
         return el("div", { class: "panel" },
-            el("p", { class: "row" }, el("span", { class: "grow " + (s.problem ? "dim" : "") }, s.name + (s.dir ? "/" : ""))),
+            el("p", { class: "row" }, el("span", { class: "grow " + (s.problem ? "dim" : "") }, s.name + (s.dir ? "/" : "")),
+                s.count ? el("span", { class: "magenta" }, `${s.count} files`) : null),
             el("p", { class: "row" }, status, el("span", { class: "dim" }, used)),
             s.note ? el("p", { class: "dim wrap" }, s.note) : null,
             el("p", {},
@@ -485,7 +521,7 @@ async function showLinks() {
 const KIND = {
     "login": ["logged in", "green"], "login-failed": ["wrong password", "red"], "download": ["downloaded", "cyan"],
     "link-made": ["link made", "yellow"], "invite-made": ["sim invite made", "yellow"],
-    "invite-used": ["joined the sim", "cyan"], "invite-revoked": ["sim invite ended", "yellow"], "fetched": ["saved to device", "cyan"], "link-revoked": ["link deleted", "yellow"], "logout-all": ["signed all out", "magenta"],
+    "invite-used": ["joined the sim", "cyan"], "invite-revoked": ["sim invite ended", "yellow"], "fetched": ["saved to device", "cyan"], "sim-started": ["sim switched on", "green"], "sim-stopped": ["sim switched off", "red"], "link-revoked": ["link deleted", "yellow"], "logout-all": ["signed all out", "magenta"],
 };
 
 async function showActivity() {
@@ -528,6 +564,55 @@ function codeBlock(host, code, url) {
     ];
 }
 
+// the on/off switch, refreshed on its own so typing in the invite form isn't interrupted
+let simTimer = null;
+
+async function drawSimState() {
+    const box = document.getElementById("simstate");
+    if (!box) return;
+    const st = await api("/api/sim");
+    const act = (action, ask) => async () => {
+        if (ask && !confirm(ask)) return;
+        notice.textContent = action === "stop" ? "switching off…" : "switching on…";
+        try { await api("/api/sim", { action }); notice.textContent = ""; } catch (e) { fail(e); }
+        drawSimState().catch(fail);
+    };
+    const who = st.players.length;
+    const stopAsk = who ? `${who} ${who === 1 ? "person is" : "people are"} in the sim. switch it off anyway?` : null;
+    const parts = [];
+    if (!st.found) {
+        parts.push(el("p", { class: "red wrap" }, `can't find the sim at ${st.folder}. clone it there, or set "sim_dir" in config.json.`));
+    } else if (st.starting) {
+        parts.push(el("p", { class: "row" }, el("span", { class: "yellow blink" }, "◐ starting…")));
+    } else if (st.running) {
+        parts.push(
+            el("p", { class: "row" }, el("span", { class: "green" }, "● ON"),
+                st.since ? el("span", { class: "dim" }, "for " + duration(Date.now() / 1000 - st.since)) : null,
+                el("span", { class: "grow" }), el("span", {}, `${who} playing`)),
+            st.players.map((p) => el("p", { class: "dim" }, "  " + (p.name || "player " + p.id) + (p.playing ? "" : " (menu)"))),
+            st.managed
+                ? el("p", {},
+                    el("button", { class: "btn red", onclick: act("stop", stopAsk) }, "switch off"),
+                    el("button", { class: "btn alt", onclick: act("restart", stopAsk) }, "restart"))
+                : el("p", { class: "dim wrap" }, "started outside the console (a host.py window?), so stop it there."),
+        );
+    } else {
+        parts.push(
+            el("p", { class: "row" }, el("span", { class: "red" }, "○ OFF"), el("span", { class: "dim" }, "nobody can get in")),
+            el("p", {}, el("button", { class: "btn", onclick: act("start") }, "switch on")),
+        );
+    }
+    box.replaceChildren(...parts.flat());
+}
+
+function watchSim() {
+    clearInterval(simTimer);
+    simTimer = setInterval(() => {
+        if (current !== "460") return clearInterval(simTimer);
+        if (!document.hidden) drawSimState().catch(() => {});
+    }, 4000);
+}
+
 async function showSim() {
     const d = await api("/api/invites");
     const hours = el("select", {}, options(INVITE_FOR, 12));
@@ -564,7 +649,10 @@ async function showSim() {
             "can't find the sim's codes on the PC, so the sim will still ask for its own code. " +
             "start the sim once, and check \"sim_dir\" in config.json points at the-simulation folder."),
 
-        el("p", { class: "yellow" }, "your laptop console"),
+        el("p", { class: "yellow" }, "power"),
+        el("div", { id: "simstate" }, el("p", { class: "dim" }, "checking…")),
+
+        el("p", { class: "gap yellow" }, "your laptop console"),
         el("p", { class: "dim wrap" }, "spawn things, run events and watch the players from outside the headset. only you can open it."),
         el("p", {}, el("a", { class: "btn", href: "/play-pass", target: "_blank", rel: "noopener" }, "open the sim console")),
 
@@ -576,6 +664,8 @@ async function showSim() {
         result,
         d.invites.length ? el("p", { class: "gap yellow" }, "invites") : null,
         list);
+    drawSimState().catch(fail);
+    watchSim();
 }
 
 // ---------- pages

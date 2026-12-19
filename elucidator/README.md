@@ -37,6 +37,10 @@ Then from any browser:
 - **+ / pick** marks sounds as you go. Picks are remembered in that browser. **get .zip** downloads
   them all as one zip, flat, named like `picks-20261219-0130.zip`. **save** downloads only the current sound.
 - **Search** looks for file names anywhere under the folder: `kick 808` finds names with both words.
+- **share** (next to your picks) makes one link for all of them, a beat pack. Whoever opens it sees every
+  file with a ▶ to play it in the browser, a ↓ to download just that one, and **download all (.zip)**.
+  Playing doesn't count toward the download limit; each download does. A link to a single audio file
+  gets a play button too.
 - Plays WAV, MP3, FLAC, OGG and M4A everywhere. AIFF only plays in Safari, but **save** and picks still work.
 
 ## The sim is locked too (page 460)
@@ -57,17 +61,20 @@ Capitals don't matter. Ten wrong codes from one address locks that address out f
 - Invites last 3 hours to a week; **end now** locks that friend out straight away.
 - To get into VR yourself, make yourself an invite like anyone else.
 
+**Switching it on and off:** page 460 has the sim's power switch. It shows ON or OFF, who's playing,
+and **switch on**, **switch off** and **restart** buttons. Switching off with people inside asks first.
+The sim stays off until you switch it on, after a reboot too, so nobody can get in while you're away.
+You don't need `host.py` any more: the console runs the sim's server itself and logs it to `data\sim.log`.
+
 **Setup:** the sim has to sit next to this repo (`C:\the-simulation` beside `C:\donald.cool`), or set
-`"sim_dir"` in config.json. Start it with `py host.py --url https://play.donald.cool`. The console reads the
-sim's `runtime\server.json` to sign people in, so start the sim once before you test. If page 460 says it
-can't find the sim's codes, that's why. Change the address or port with `play_host` and `play_target`.
+`"sim_dir"` in config.json. Change the address or port with `play_host` and `play_target`.
 
 ## How it fits together
 
 ```
 browser ──https──> Cloudflare ──tunnel──> cloudflared ──> 127.0.0.1:8470  console.py
                                                     (pc. and play.donald.cool)  │
-                                                         play, once let in  └──> 127.0.0.1:8480  game (host.py)
+                                                         play, once let in  └──> 127.0.0.1:8480  the sim (serve.py, switched on from page 460)
 ```
 
 The console only listens on 127.0.0.1, so nothing on your network can reach it directly and no router ports are opened.
@@ -100,14 +107,11 @@ Steps 1–3 work either way.
    Then add a public hostname: subdomain `pc`, domain `donald.cool`, service HTTP, URL `127.0.0.1:8470`.
    For the game, add another: subdomain `play`, URL `127.0.0.1:8470`. That's the **console's** port, not
    the game's: the console checks who's asking, then passes them through to the game on 8480.
-5. **The sim.** In a normal PowerShell:
+5. **The sim.** In PowerShell:
    ```
    git clone https://github.com/cdi356/the-simulation C:\the-simulation
-   cd C:\the-simulation
-   py host.py --url https://play.donald.cool
    ```
-   Git asks you to sign in to GitHub, since the repo is private. Leave that window open while people play.
-   (Ignore the codes it prints: the console signs people in for you.)
+   Git asks you to sign in to GitHub, since the repo is private. That's all: switch it on from page 460.
 6. **Check it.** On your phone with Wi-Fi off, open https://pc.donald.cool, log in, make a link to
    something in the Share folder, and open the link in a private tab.
 

@@ -94,3 +94,13 @@ button.link.on, .pick.on { color: #f0f; }
 .join input.code { text-transform: uppercase; display: block; width: 100%; font-size: 1.6em; padding: .3em .5ch; color: #0f0; letter-spacing: .05em; }
 .join .big-btn { font-size: 1.4em; padding: .3em 2ch; margin-top: .6em; }
 .invite-code { text-transform: uppercase; font-size: 2em; letter-spacing: .3em; color: #0f0; letter-spacing: .05em; margin: .2em 0; }
+
+.blink { animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .blink { animation: none; } }
+
+/* share page tracks */
+.track .play { width: 2ch; text-align: left; }
+.track.playing { background: #002; }
+.track.playing .name { color: #0f0; }
+.seek { cursor: pointer; letter-spacing: 0; white-space: nowrap; overflow: hidden; margin: 0 0 .3em 3ch; user-select: none; }
