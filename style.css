@@ -73,3 +73,10 @@ h2.section { background: #0ff; color: #000; font-size: 1.1em; margin-top: 1.6em;
 .keys a:nth-child(3) { background: #ff0; }
 .keys a:nth-child(4) { background: #0ff; }
 .keys a:hover, .keys a:focus-visible { background: #fff; }
+
+/* bars and column graphs, drawn with CSS so they always fit the 40ch page */
+.gbar { display: inline-block; flex: 0 1 auto; min-width: 0; max-width: 100%; height: .9em; align-self: center;
+  background: repeating-linear-gradient(90deg, #333 0 calc(1ch - 2px), #000 calc(1ch - 2px) 1ch); }
+.gbar .fill { display: block; height: 100%; background: currentColor; }
+.graph { display: flex; flex: 1; min-width: 0; align-items: flex-end; gap: 1px; height: 1.1em; color: #0ff; overflow: hidden; }
+.graph i { flex: 1 1 0; min-width: 1px; background: currentColor; }
