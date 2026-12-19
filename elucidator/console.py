@@ -339,20 +339,6 @@ class Invites:
             save_json(INVITES_PATH, self.items)
         return token, item
 
-    def owner_code(self, renew=False):
-        """Donald's own code for getting into VR from the headset. Doesn't expire; renew it if it leaks."""
-        with self.lock:
-            current = [t for t, i in self.items.items() if i.get("owner")]
-            if current and not renew:
-                return current[0]
-            for t in current:
-                del self.items[t]
-            token = new_code(self.items)
-            self.items[token] = {"created": round(time.time()), "expires": round(time.time() + 100 * 365 * 86400),
-                                 "note": "donald (VR)", "uses": 0, "owner": True}
-            save_json(INVITES_PATH, self.items)
-            return token
-
     def valid(self, token):
         with self.lock:
             item = self.items.get(token)
@@ -862,10 +848,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"error": "bad settings"}, 400)
             self.app.activity.add("invite-made", name=item["note"] or "sim invite", **self.where())
             return self.json({"token": token, "code": token, "host": self.app.cfg["play_host"], "url": self.invite_url(token), **item})
-        if post and path == "/api/vr-code":
-            self.app.invites.owner_code(renew=True)
-            self.app.activity.add("vr-code-renewed", **self.where())
-            return self.list_invites()
         if post and path == "/api/invites/revoke":
             item = self.app.invites.revoke(str(self.body().get("token", "")))
             if item:
@@ -1008,7 +990,7 @@ class Handler(BaseHTTPRequestHandler):
         return f"https://{self.app.cfg['play_host']}/join/{token}"
 
     def play_role(self):
-        """Who's at the sim: 'operator' (donald, on the laptop), 'player' (an invite or donald's VR code), or None."""
+        """Who's at the sim: 'operator' (donald, logged in), 'player' (a friend with an invite), or None."""
         try:
             jar = SimpleCookie(self.headers.get("Cookie", ""))
         except CookieError:
@@ -1147,11 +1129,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def list_invites(self):
         rows = [{"token": t, "code": t, "url": self.invite_url(t), "live": i["expires"] > time.time(), **i}
-                for t, i in self.app.invites.all().items() if not i.get("owner")]
+                for t, i in self.app.invites.all().items()]
         rows.sort(key=lambda r: -r["created"])
-        vr = self.app.invites.owner_code()
-        self.json({"invites": rows, "host": self.app.cfg["play_host"], "vr_code": vr, "vr_url": self.invite_url(vr),
-                   "sim_linked": sim_access(self.app.cfg) is not None})
+        self.json({"invites": rows, "host": self.app.cfg["play_host"], "sim_linked": sim_access(self.app.cfg) is not None})
 
     # -- owner
 

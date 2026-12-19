@@ -485,7 +485,7 @@ async function showLinks() {
 const KIND = {
     "login": ["logged in", "green"], "login-failed": ["wrong password", "red"], "download": ["downloaded", "cyan"],
     "link-made": ["link made", "yellow"], "invite-made": ["sim invite made", "yellow"],
-    "invite-used": ["joined the sim", "cyan"], "invite-revoked": ["sim invite ended", "yellow"], "fetched": ["saved to device", "cyan"], "vr-code-renewed": ["new VR code", "magenta"], "link-revoked": ["link deleted", "yellow"], "logout-all": ["signed all out", "magenta"],
+    "invite-used": ["joined the sim", "cyan"], "invite-revoked": ["sim invite ended", "yellow"], "fetched": ["saved to device", "cyan"], "link-revoked": ["link deleted", "yellow"], "logout-all": ["signed all out", "magenta"],
 };
 
 async function showActivity() {
@@ -540,11 +540,6 @@ async function showSim() {
             copyText(inv.code.toUpperCase(), notice);
         } catch (e) { fail(e); }
     };
-    const renew = async () => {
-        if (!confirm("make a new VR code? the old one stops working, and the headset needs the new one.")) return;
-        await api("/api/vr-code", {}).catch(fail);
-        showSim().catch(fail);
-    };
     const now = Date.now() / 1000;
     const list = d.invites.map((i) => el("div", { class: "panel" },
         el("p", { class: "row" }, el("span", { class: "grow " + (i.live ? "" : "dim") }, i.note || "sim invite"),
@@ -570,13 +565,8 @@ async function showSim() {
             "start the sim once, and check \"sim_dir\" in config.json points at the-simulation folder."),
 
         el("p", { class: "yellow" }, "your laptop console"),
-        el("p", { class: "dim wrap" }, "spawn things, run events and watch the players from outside the headset."),
+        el("p", { class: "dim wrap" }, "spawn things, run events and watch the players from outside the headset. only you can open it."),
         el("p", {}, el("a", { class: "btn", href: "/play-pass", target: "_blank", rel: "noopener" }, "open the sim console")),
-
-        el("p", { class: "gap yellow" }, "your way into VR"),
-        el("p", { class: "dim wrap" }, "your own code. it doesn't expire, and it only opens the VR game."),
-        codeBlock(d.host, d.vr_code, d.vr_url),
-        el("p", {}, el("button", { class: "link red", onclick: renew }, "make a new VR code")),
 
         el("p", { class: "gap yellow" }, "invite a friend into VR"),
         el("p", { class: "dim wrap" }, "an invite opens the VR game and nothing else: no sim console, no stats, no files."),
