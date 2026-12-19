@@ -16,9 +16,12 @@ A password-locked console for Elucidator (the home PC), served at **pc.donald.co
 (or folder, as a .zip) without the password. A link can end after a set time or number of downloads.
 Downloads can be resumed.
 
-**donald.cool** itself stays on GitHub Pages. Its front page asks `pc.donald.cool/api/pulse` whether
-the PC is on, and shows uptime, CPU and memory. That's the only thing the console shares without the password.
-Turn it off with `"public_pulse": false` in config.json.
+**donald.cool** itself stays on GitHub Pages. Its front page is a live board for the PC: it asks
+`pc.donald.cool/api/pulse` every few seconds and shows CPU, cores, RAM, GPU, network, drive space and
+uptime, with headlines written from the numbers. When the PC is off, the board says so.
+That feed is the only thing the console shares without the password, and it never includes drive names,
+files, programs or IP addresses. To share only uptime, CPU % and memory %, set `"public_detail": false`
+in config.json. `"public_pulse": false` turns the feed off entirely.
 
 ## Sample previewer (page 420)
 

@@ -59,6 +59,7 @@ DEFAULTS = {
     "public_url": "https://pc.donald.cool",
     "pulse_origins": ["https://donald.cool", "https://www.donald.cool"],
     "public_pulse": True,
+    "public_detail": True,
     "roots": {},
     "session_days": 30,
     "password_hash": "",
@@ -384,6 +385,7 @@ class Monitor(threading.Thread):
         self.procs = {"cpu": [], "mem": []}
         self.want_procs = 0
         self._proc_cache = {}
+        self._drives, self._drives_at = [], 0
         self.info = {"os": os_name(), "cpu_name": cpu_name(), "psutil": psutil is not None}
         if psutil:
             self.info.update(cores=psutil.cpu_count(logical=False), threads=psutil.cpu_count(),
@@ -475,11 +477,15 @@ class Monitor(threading.Thread):
         with self.lock:
             return dict(self.procs)
 
-    def storage(self, roots):
+    def drives(self):
+        """Local drives and their space, refreshed at most every 30 seconds."""
+        if self._drives_at > time.time() - 30:
+            return self._drives
         drives, seen = [], set()
         if psutil:
             for p in psutil.disk_partitions(all=False):
-                if "cdrom" in p.opts or not p.fstype or p.device in seen or p.fstype in ("squashfs", "tmpfs", "overlay"):
+                if ("cdrom" in p.opts or "remote" in p.opts or not p.fstype or p.device in seen
+                        or p.fstype in ("squashfs", "tmpfs", "overlay")):
                     continue
                 seen.add(p.device)
                 try:
@@ -488,6 +494,11 @@ class Monitor(threading.Thread):
                     continue
                 drives.append({"mount": p.mountpoint, "fs": p.fstype, "label": volume_label(p.mountpoint),
                                "total": u.total, "used": u.used, "free": u.free, "pct": u.percent})
+        self._drives, self._drives_at = drives, time.time()
+        return drives
+
+    def storage(self, roots):
+        drives = self.drives()
         shared = []
         for name, path in roots.items():
             try:
@@ -497,13 +508,26 @@ class Monitor(threading.Thread):
                 shared.append({"name": name, "path": path, "missing": True})
         return {"drives": drives, "health": self.health, "roots": shared}
 
-    def pulse(self):
+    def pulse(self, detail=True):
+        """What anyone can see on donald.cool. Hardware and load only: no drive names,
+        files, programs or addresses."""
         with self.lock:
-            latest = self.latest
+            latest, history = self.latest, list(self.history)
         boot = self.info.get("boot")
-        return {"online": True, "os": self.info["os"],
-                "uptime": round(time.time() - boot) if boot else None,
-                "cpu": latest.get("cpu"), "mem": latest.get("mem", {}).get("pct")}
+        basic = {"online": True, "os": self.info["os"],
+                 "uptime": round(time.time() - boot) if boot else None,
+                 "cpu": latest.get("cpu"), "mem": latest.get("mem", {}).get("pct")}
+        if not detail:
+            return basic
+        gpus = [{k: g.get(k) for k in ("name", "util", "temp", "mem_used", "mem_total", "power")}
+                for g in latest.get("gpus", [])]
+        return {**basic,
+                "cpu_name": self.info["cpu_name"], "cores": self.info.get("cores"), "threads": self.info.get("threads"),
+                "per_core": latest.get("per_core", []), "freq": latest.get("freq"),
+                "mem_used": latest.get("mem", {}).get("used"), "mem_total": latest.get("mem", {}).get("total"),
+                "gpus": gpus, "rx": latest.get("rx"), "tx": latest.get("tx"),
+                "drives": [{k: d[k] for k in ("mount", "total", "used", "pct")} for d in self.drives()],
+                "history": history}
 
 
 # ---------------------------------------------------------------- the web server
@@ -739,7 +763,7 @@ class Handler(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if origin in cfg["pulse_origins"]:
             extra["Access-Control-Allow-Origin"] = origin
-        self.json({"name": cfg["name"], **self.app.monitor.pulse()}, extra=extra)
+        self.json({"name": cfg["name"], **self.app.monitor.pulse(cfg.get("public_detail", True))}, extra=extra)
 
     def login(self):
         app, cfg, ip = self.app, self.app.cfg, self.client_ip()

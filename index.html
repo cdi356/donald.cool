@@ -17,33 +17,36 @@
 
 <main>
     <h1><svg class="logo" viewBox="0 0 49 11" role="img" aria-label="donald.cool" shape-rendering="crispEdges"><path d="M5 2h1v1h-1zM5 3h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM2 5h1v1h-1zM5 5h1v1h-1zM2 6h1v1h-1zM5 6h1v1h-1zM2 7h1v1h-1zM5 7h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM7 5h1v1h-1zM10 5h1v1h-1zM7 6h1v1h-1zM10 6h1v1h-1zM7 7h1v1h-1zM10 7h1v1h-1zM8 8h1v1h-1zM9 8h1v1h-1zM12 4h1v1h-1zM13 4h1v1h-1zM14 4h1v1h-1zM12 5h1v1h-1zM15 5h1v1h-1zM12 6h1v1h-1zM15 6h1v1h-1zM12 7h1v1h-1zM15 7h1v1h-1zM12 8h1v1h-1zM15 8h1v1h-1zM18 4h1v1h-1zM19 4h1v1h-1zM20 5h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM17 7h1v1h-1zM20 7h1v1h-1zM18 8h1v1h-1zM19 8h1v1h-1zM20 8h1v1h-1zM22 2h1v1h-1zM22 3h1v1h-1zM22 4h1v1h-1zM22 5h1v1h-1zM22 6h1v1h-1zM22 7h1v1h-1zM22 8h1v1h-1zM27 2h1v1h-1zM27 3h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM27 4h1v1h-1zM24 5h1v1h-1zM27 5h1v1h-1zM24 6h1v1h-1zM27 6h1v1h-1zM24 7h1v1h-1zM27 7h1v1h-1zM25 8h1v1h-1zM26 8h1v1h-1zM27 8h1v1h-1zM29 8h1v1h-1zM32 4h1v1h-1zM33 4h1v1h-1zM34 4h1v1h-1zM31 5h1v1h-1zM31 6h1v1h-1zM31 7h1v1h-1zM32 8h1v1h-1zM33 8h1v1h-1zM34 8h1v1h-1zM37 4h1v1h-1zM38 4h1v1h-1zM36 5h1v1h-1zM39 5h1v1h-1zM36 6h1v1h-1zM39 6h1v1h-1zM36 7h1v1h-1zM39 7h1v1h-1zM37 8h1v1h-1zM38 8h1v1h-1zM42 4h1v1h-1zM43 4h1v1h-1zM41 5h1v1h-1zM44 5h1v1h-1zM41 6h1v1h-1zM44 6h1v1h-1zM41 7h1v1h-1zM44 7h1v1h-1zM42 8h1v1h-1zM43 8h1v1h-1zM46 2h1v1h-1zM46 3h1v1h-1zM46 4h1v1h-1zM46 5h1v1h-1zM46 6h1v1h-1zM46 7h1v1h-1zM46 8h1v1h-1z"/></svg></h1>
-    <h2>elucidator <small id="pulse-state" class="dim">checking</small></h2>
-    <p id="pulse">donald's home PC.</p>
-    <br>
+    <h2 class="board-head"><span>elucidator</span> <small id="live" class="dim">tuning in</small></h2>
+    <p class="dim board-sub">donald's home PC, live. numbers update every few seconds.</p>
+
+    <ul id="headlines" class="headlines" aria-live="polite"></ul>
+
+    <div id="board" class="board" aria-label="live stats"></div>
+
+    <h2 class="section">also on donald.cool</h2>
     <ul class="index">
-        <li><a href="https://pc.donald.cool" data-page="400">console (locked)<i></i></a></li>
-        <li><a href="https://play.donald.cool" data-page="500">play the sim<i></i></a></li>
+        <li><a href="music.html" data-page="200">music: changed pov<i></i></a></li>
         <li><a href="about.html" data-page="101">about<i></i></a></li>
         <li><a href="message.html" data-page="102">a message from donald<i></i></a></li>
-        <li><a href="music.html" data-page="200">music<i></i></a></li>
+        <li><a href="https://play.donald.cool" data-page="500">play the sim<i></i></a></li>
+        <li><a href="https://pc.donald.cool" data-page="400">console (locked)<i></i></a></li>
     </ul>
     <br>
-    <p>the console shows elucidator's live stats and storage, and sends files by link. it needs a password. links people send you don't.</p>
-    <p>for info on beats and opens, contact <a href="https://x.com/1searchparty">@1searchparty</a> on twitter.</p>
-    <p class="green">type a page number, or tap P100 above.</p>
-    <p>copyright &copy; 2026 donald.cool</p>
+    <p class="green">type a page number, or tap a coloured key.</p>
+    <p class="dim">copyright &copy; 2026 donald.cool</p>
 </main>
 
 <p id="notice" role="status"></p>
 
 <nav class="keys">
-    <a href="https://pc.donald.cool">console</a>
-    <a href="https://play.donald.cool">play</a>
-    <a href="about.html">about</a>
     <a href="music.html">music</a>
+    <a href="about.html">about</a>
+    <a href="https://play.donald.cool">play</a>
+    <a href="https://pc.donald.cool">console</a>
 </nav>
 
 <script src="teletext.js"></script>
-<script src="pulse.js"></script>
+<script src="board.js"></script>
 </body>
 </html>

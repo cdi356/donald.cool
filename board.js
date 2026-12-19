@@ -1,0 +1,163 @@
+// The front page's live board: Elucidator's stats, read from pc.donald.cool every few seconds.
+// The PC only shares hardware and load here. Drive names, files and programs stay behind the console password.
+"use strict";
+
+const PULSE = "https://pc.donald.cool/api/pulse";
+const live = document.getElementById("live");
+const board = document.getElementById("board");
+const headlines = document.getElementById("headlines");
+const SPARK = "▁▂▃▄▅▆▇█";
+let failures = 0;
+
+function el(tag, cls, ...kids) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    n.append(...kids.flat().filter((k) => k != null && k !== false && k !== ""));
+    return n;
+}
+
+function bytes(n) {
+    if (n == null) return "?";
+    const units = ["B", "K", "M", "G", "T"];
+    let i = 0;
+    while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+    return (n >= 10 || i === 0 ? Math.round(n) : n.toFixed(1)) + units[i];
+}
+
+function since(s) {
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+    return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`;
+}
+
+const level = (p) => (p >= 90 ? "red" : p >= 70 ? "yellow" : "green");
+
+function bar(pct, width = 15) {
+    const p = Math.max(0, Math.min(100, pct || 0));
+    const full = Math.round(p / 100 * width);
+    return el("span", "bar " + level(p), "█".repeat(full), el("span", "dim", "░".repeat(width - full)));
+}
+
+// Fit a series into `width` characters, keeping each slice's peak.
+function spark(values, width = 34, max) {
+    values = values.map((v) => v ?? 0);
+    if (values.length > width) {
+        const out = [];
+        for (let i = 0; i < width; i++) {
+            out.push(Math.max(...values.slice(Math.floor(i * values.length / width), Math.floor((i + 1) * values.length / width))));
+        }
+        values = out;
+    }
+    const top = max ?? Math.max(...values, 1);
+    return el("span", "spark", values.map((v) => SPARK[Math.min(7, Math.round(v / top * 7))]).join(""));
+}
+
+const row = (label, ...rest) => el("p", "row", el("span", "k", label),
+    rest.filter((x) => x != null && x !== "").map((x) => (x instanceof Node ? x : el("span", "", x))));
+
+// ---- headlines, written from the numbers like a teletext news index
+
+function writeHeadlines(p) {
+    const lines = [];
+    const days = Math.floor((p.uptime || 0) / 86400);
+    if (days >= 2) lines.push(`up ${days} days straight`);
+    else if ((p.uptime || 0) < 1800) lines.push(`freshly booted: up ${since(p.uptime || 0)}`);
+    else lines.push(`up ${since(p.uptime)} and counting`);
+
+    const gpu = (p.gpus || [])[0];
+    const cpu = Math.round(p.cpu || 0);
+    if (gpu && gpu.util >= 60) lines.push(`gpu at ${Math.round(gpu.util)}%: something's being played or rendered`);
+    else if (cpu >= 85) lines.push(`cpu flat out at ${cpu}%`);
+    else if (cpu >= 50) lines.push(`cpu working hard at ${cpu}%`);
+    else if (cpu >= 15) lines.push(`cpu ticking over at ${cpu}%`);
+    else lines.push(`cpu napping at ${cpu}%`);
+
+    if (gpu && gpu.temp != null) {
+        const t = Math.round(gpu.temp);
+        lines.push(t >= 80 ? `gpu running hot: ${t}°c` : t >= 60 ? `gpu warm at ${t}°c` : `gpu cool at ${t}°c`);
+    }
+
+    const down = p.rx || 0, up = p.tx || 0;
+    const full = (p.drives || []).filter((d) => d.pct >= 90).sort((a, b) => b.pct - a.pct)[0];
+    if (down > 5 * 1048576) lines.push(`downloading at ${bytes(down)}/s`);
+    else if (up > 2 * 1048576) lines.push(`sending files at ${bytes(up)}/s`);
+    else if (full) lines.push(`${full.mount.replace(/\\$/, "")} nearly full: ${Math.round(full.pct)}%`);
+    else if (p.drives && p.drives.length) {
+        lines.push(`${bytes(p.drives.reduce((n, d) => n + d.total - d.used, 0))} of storage free`);
+    } else if (p.mem >= 80) lines.push(`memory tight at ${Math.round(p.mem)}%`);
+
+    headlines.replaceChildren(...lines.slice(0, 4).map((t) => el("li", "", t)));
+}
+
+// ---- the board
+
+function draw(p) {
+    const h = p.history || [];
+    const col = (i) => h.map((x) => x[i]);
+    const out = [
+        el("p", "cyan", p.os || ""),
+        el("p", "row", el("span", "grow", p.cpu_name || "")),
+        p.cores ? el("p", "dim", `${p.cores} cores, ${p.threads} threads${p.freq ? `, ${(p.freq / 1000).toFixed(2)} GHz` : ""}`) : null,
+        el("p", "gap"),
+        row("CPU", bar(p.cpu), `${Math.round(p.cpu || 0)}%`),
+        h.length ? row("", spark(col(1), 34, 100)) : null,
+        p.per_core && p.per_core.length ? row("core", el("span", "spark", p.per_core.slice(0, 34).map((c) => SPARK[Math.min(7, Math.round(c / 100 * 7))]).join(""))) : null,
+        row("RAM", bar(p.mem), p.mem_total ? `${bytes(p.mem_used)}/${bytes(p.mem_total)}` : `${Math.round(p.mem || 0)}%`),
+        h.length ? row("", spark(col(2), 34, 100)) : null,
+    ];
+    for (const g of p.gpus || []) {
+        out.push(
+            el("p", "gap"),
+            row("GPU", el("span", "grow", g.name)),
+            row("", bar(g.util), `${g.util ?? "?"}%`, el("span", g.temp >= 80 ? "red" : "white", `${g.temp ?? "?"}°C`)),
+            row("", el("span", "dim", `vram ${bytes((g.mem_used || 0) * 1048576)}/${bytes((g.mem_total || 0) * 1048576)}`),
+                g.power != null ? el("span", "dim", `${Math.round(g.power)}W`) : null),
+        );
+    }
+    if (p.rx != null) {
+        out.push(
+            el("p", "gap"),
+            row("NET", el("span", "green", "↓" + bytes(p.rx) + "/s"), el("span", "magenta", "↑" + bytes(p.tx) + "/s")),
+            h.length ? row("", spark(h.map((x) => (x[3] || 0) + (x[4] || 0)))) : null,
+        );
+    }
+    if (p.drives && p.drives.length) {
+        out.push(el("p", "gap"));
+        for (const d of p.drives) {
+            out.push(row(d.mount.replace(/\\$/, "").slice(0, 4), bar(d.pct, 15), `${Math.round(d.pct)}% of ${bytes(d.total)}`));
+        }
+    }
+    board.className = "board";
+    board.replaceChildren(...out.filter(Boolean));
+}
+
+function offline() {
+    live.textContent = "offline";
+    live.className = "red";
+    headlines.replaceChildren(
+        el("li", "", "elucidator is asleep, off, or busy"),
+        el("li", "", "the board fills in when it's back"),
+    );
+    board.className = "board off";
+    if (!board.childElementCount) {
+        board.replaceChildren(row("CPU", bar(0), "--"), row("RAM", bar(0), "--"), row("GPU", bar(0), "--"), row("NET", "--"));
+    }
+}
+
+async function tune() {
+    try {
+        const r = await fetch(PULSE, { cache: "no-store", signal: AbortSignal.timeout(6000) });
+        if (!r.ok) throw new Error(r.status);
+        const p = await r.json();
+        failures = 0;
+        live.textContent = "● live";
+        live.className = "green blink";
+        writeHeadlines(p);
+        draw(p);
+    } catch {
+        // one missed beat isn't news; two in a row is
+        if (++failures >= 2 || !board.childElementCount) offline();
+    }
+    setTimeout(tune, document.hidden ? 30000 : 3000);
+}
+
+tune();
