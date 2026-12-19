@@ -7,8 +7,8 @@ Roughly in the order I'd build them. ★ = small job on top of what's already th
 1. **★ Power buttons** (page 460): lock, sleep, restart, shut down, each with a confirm.
    Shutting down from your phone is handy. The catch: nothing can turn the PC back *on*
    remotely unless another always-on device (router, Pi) sends Wake-on-LAN.
-2. **★ Game server control** (page 500): start and stop `host.py` for play.donald.cool, see who's
-   connected, copy the join link. Then a friend can play when you're not at the PC.
+2. **★ Game server control** on page 460: start and stop `host.py`, see who's connected.
+   The lock and invites are done; starting the game from your phone is the missing piece.
 3. **Drop box links**: the opposite of a share link. Send someone a link and they *upload* files
    into a folder on Elucidator. Needs chunked uploads, because Cloudflare caps a single request at 100 MB.
 4. **★ Alerts to your phone** through a Discord webhook or ntfy.sh: disk over 90%, GPU over 85°C,

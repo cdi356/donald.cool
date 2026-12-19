@@ -10,6 +10,7 @@ A password-locked console for Elucidator (the home PC), served at **pc.donald.co
 | 430 links | every share link: downloads, time left, copy, delete |
 | 440 activity | logins, wrong passwords, downloads and links made, with IP and country |
 | 450 processes | busiest and biggest programs |
+| 460 the sim | open the sim, and make or end invite links for friends |
 | 490 settings | log out, or log out every browser |
 
 **Share links** look like `https://pc.donald.cool/s/Ab3dE...`. Whoever gets one can download that one file
@@ -38,11 +39,22 @@ Then from any browser:
 - **Search** looks for file names anywhere under the folder: `kick 808` finds names with both words.
 - Plays WAV, MP3, FLAC, OGG and M4A everywhere. AIFF only plays in Safari, but **save** and picks still work.
 
+## The sim is locked too (page 460)
+
+play.donald.cool goes through the console. Whoever's logged in to the console gets straight in.
+Anyone else is sent to the login page. To play with a friend, make an **invite** on page 460:
+they open the link and land in the sim, without the password and without any access to stats or files.
+An invite lasts 3 hours to a week, and **end now** locks them out straight away.
+The game itself still runs as before (`py host.py --url https://play.donald.cool` on port 8480), and the
+console passes pages and WebSockets through to it. Change the address or port with `play_host` and
+`play_target` in config.json.
+
 ## How it fits together
 
 ```
-browser ──https──> Cloudflare ──tunnel──> cloudflared (Windows service) ──> 127.0.0.1:8470  console.py
-                                                                       └──> 127.0.0.1:8480  game (host.py)
+browser ──https──> Cloudflare ──tunnel──> cloudflared ──> 127.0.0.1:8470  console.py
+                                                    (pc. and play.donald.cool)  │
+                                                         play, once let in  └──> 127.0.0.1:8480  game (host.py)
 ```
 
 The console only listens on 127.0.0.1, so nothing on your network can reach it directly and no router ports are opened.
@@ -73,7 +85,8 @@ Steps 1–3 work either way.
    name it `elucidator` → Windows. Copy the `cloudflared.exe service install …` command and run it in the
    administrator PowerShell. **It contains a secret token: don't paste it anywhere else, including chat.**
    Then add a public hostname: subdomain `pc`, domain `donald.cool`, service HTTP, URL `127.0.0.1:8470`.
-   Later, for the game, add another: subdomain `play`, URL `127.0.0.1:8480`.
+   For the game, add another: subdomain `play`, URL `127.0.0.1:8470`. That's the **console's** port, not
+   the game's: the console checks who's asking, then passes them through to the game on 8480.
 5. **Check it.** On your phone with Wi-Fi off, open https://pc.donald.cool, log in, make a link to
    something in the Share folder, and open the link in a private tab.
 
