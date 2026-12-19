@@ -91,6 +91,6 @@ button.link.on, .pick.on { color: #f0f; }
 [hidden] { display: none !important; }
 
 /* the sim's invite-code page: big enough to read and hit in a VR headset */
-.join input.code { display: block; width: 100%; font-size: 1.6em; padding: .3em .5ch; color: #0f0; letter-spacing: .05em; }
+.join input.code { text-transform: uppercase; display: block; width: 100%; font-size: 1.6em; padding: .3em .5ch; color: #0f0; letter-spacing: .05em; }
 .join .big-btn { font-size: 1.4em; padding: .3em 2ch; margin-top: .6em; }
-.invite-code { font-size: 1.5em; color: #0f0; letter-spacing: .05em; margin: .2em 0; }
+.invite-code { text-transform: uppercase; font-size: 2em; letter-spacing: .3em; color: #0f0; letter-spacing: .05em; margin: .2em 0; }

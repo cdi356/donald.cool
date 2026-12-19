@@ -280,39 +280,21 @@ class Shares:
             return {t: dict(s) for t, s in self.items.items()}
 
 
-# Short, common, easy-to-spell words for invite codes you can type on a VR keyboard: frog-lamp-42
-CODE_WORDS = """
-acorn apple arrow atlas bacon badge bagel banjo basil beach beard berry bison blaze bloom board
-boat bonus boots brick brush bubble cabin cactus camel candy canoe cargo cedar chalk charm cheese
-chess chili cider cliff cloud clover cobra comet coral cosmic cotton crab crane crown cube daisy
-delta denim desert diner disco dolphin donut dragon drum eagle echo ember falcon fern fiddle flame
-flute fossil frog frost galaxy garden gecko ghost giant ginger glass globe gold goose grape gravy
-guitar hammer harbor hawk hazel honey hotel igloo indigo iron island ivory jacket jade jazz jelly
-jungle karma kayak kettle kiwi koala ladder lagoon lamp laser lemon lilac lime lion llama lobster
-lotus lucky magnet mango maple marble meadow melon meteor mint mirror mocha moose moss motor mango
-neon nickel noodle nova oasis ocean olive onion orbit otter oyster paddle panda paper parrot peach
-pearl pepper piano pickle pilot pixel planet plum polar pony poppy pretzel pump puzzle quartz quilt
-rabbit radar radio raven reef rhino ribbon river robin robot rocket ruby saddle salsa salt sandal
-saturn scarf shark shell silver sketch sloth snake socket solar sonic spark spice sponge squid
-star storm sugar summit sunny surf swan taco tango tiger timber toast tomato topaz torch tower
-tractor tulip tuna turtle tuxedo umbrella unicorn valley velvet violet volcano waffle walrus wasabi
-whale wizard wolf yeti yogurt zebra zero zigzag
-""".split()
-CODE_WORDS = sorted(set(CODE_WORDS))
+# Invite codes are 4 letters, easy to type on a VR keyboard. No I or O, which look like 1 and 0.
+CODE_LETTERS = "abcdefghjklmnpqrstuvwxyz"
 
 
 def new_code(taken):
     rng = secrets.SystemRandom()
     while True:
-        a, b = rng.sample(CODE_WORDS, 2)
-        code = f"{a}-{b}-{rng.randint(10, 99)}"
+        code = "".join(rng.choice(CODE_LETTERS) for _ in range(4))
         if code not in taken:
             return code
 
 
 def normalize_code(text):
-    """'Frog Lamp 42', 'frog_lamp_42 ' and 'frog-lamp-42' are all the same code."""
-    return re.sub(r"[^a-z0-9]+", "-", urllib.parse.unquote_plus(str(text)).lower()).strip("-")
+    """'ABCD', 'abcd' and 'a b c d' are all the same code."""
+    return re.sub(r"[^a-z0-9]", "", urllib.parse.unquote_plus(str(text)).lower())
 
 
 _sim_cache = {"path": None, "mtime": None, "access": None}
@@ -660,7 +642,8 @@ class App:
         self.invites = Invites()
         self.activity = Activity()
         self.limiter = Limiter()
-        self.code_limiter = Limiter(tries=10)  # wrong invite codes
+        self.code_limiter = Limiter(tries=10)  # wrong invite codes, per address
+        self.code_flood = Limiter(tries=60)    # wrong invite codes from everyone together: pauses code entry
         self.monitor = Monitor()
         self.local_key = local_key()
 
@@ -1066,7 +1049,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.let_in(f"own.{days}.{sign(cfg['secret'], f'play|{days}')}", days - int(time.time()))
         if path == "/__elu/join" and get:
             return self.use_invite(query.get("code", ""))
-        m = re.fullmatch(r"/join/([^/]{3,80})/?", path)
+        m = re.fullmatch(r"/join/([^/]{4,20})/?", path)
         role = self.play_role()
         if m and get and (not role or self.app.invites.valid(normalize_code(m.group(1)))):
             return self.use_invite(m.group(1))
@@ -1086,12 +1069,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def use_invite(self, raw):
         ip = self.client_ip()
-        if self.app.code_limiter.blocked(ip):
+        if self.app.code_limiter.blocked(ip) or self.app.code_flood.blocked("all"):
             return self.redirect("/?wait=1")
         token = normalize_code(raw)
         item = self.app.invites.valid(token) if token else None
         if not item:
             self.app.code_limiter.fail(ip)
+            self.app.code_flood.fail("all")
             time.sleep(0.5)
             return self.redirect("/?bad=1")
         self.app.code_limiter.clear(ip)

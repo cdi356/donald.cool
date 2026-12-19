@@ -523,7 +523,7 @@ function codeBlock(host, code, url) {
         el("p", {}, "and type the code:"),
         el("p", { class: "invite-code" }, code),
         el("p", { class: "dim wrap" }, "or the whole address: ", el("a", { href: url, target: "_blank", rel: "noopener" }, url.replace("https://", ""))),
-        el("button", { class: "btn", onclick: () => copyText(code, notice) }, "copy code"),
+        el("button", { class: "btn", onclick: () => copyText(code.toUpperCase(), notice) }, "copy code"),
         el("button", { class: "btn alt", onclick: () => copyText(url, notice) }, "copy link"),
     ];
 }
@@ -537,7 +537,7 @@ async function showSim() {
         try {
             const inv = await api("/api/invites", { hours: Number(hours.value), note: note.value });
             result.replaceChildren(el("p", { class: "gap green" }, "invite ready."), codeBlock(inv.host, inv.code, inv.url));
-            copyText(inv.code, notice);
+            copyText(inv.code.toUpperCase(), notice);
         } catch (e) { fail(e); }
     };
     const renew = async () => {
@@ -548,12 +548,12 @@ async function showSim() {
     const now = Date.now() / 1000;
     const list = d.invites.map((i) => el("div", { class: "panel" },
         el("p", { class: "row" }, el("span", { class: "grow " + (i.live ? "" : "dim") }, i.note || "sim invite"),
-            el("span", { class: i.live ? "green" : "dim" }, i.code)),
+            el("span", { class: i.live ? "green" : "dim" }, i.code.toUpperCase())),
         el("p", { class: "row" },
             i.live ? el("span", { class: "green" }, "ends in " + duration(i.expires - now)) : el("span", { class: "red" }, "ended"),
             el("span", { class: "dim" }, `opened ${i.uses}×`)),
         el("p", {},
-            i.live ? el("button", { class: "link", onclick: () => copyText(i.code, notice) }, "copy code") : null,
+            i.live ? el("button", { class: "link", onclick: () => copyText(i.code.toUpperCase(), notice) }, "copy code") : null,
             i.live ? " " : null,
             i.live ? el("button", { class: "link", onclick: () => copyText(i.url, notice) }, "copy link") : null,
             i.live ? " " : null,
