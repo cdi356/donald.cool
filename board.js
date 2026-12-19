@@ -6,7 +6,6 @@ const PULSE = "https://pc.donald.cool/api/pulse";
 const live = document.getElementById("live");
 const board = document.getElementById("board");
 const headlines = document.getElementById("headlines");
-const SPARK = "▁▂▃▄▅▆▇█";
 let failures = 0;
 
 function el(tag, cls, ...kids) {
@@ -31,13 +30,21 @@ function since(s) {
 
 const level = (p) => (p >= 90 ? "red" : p >= 70 ? "yellow" : "green");
 
+// Bars and graphs are drawn with CSS, not block characters: fonts like
+// Consolas don't have those characters, and the fallback glyphs are wider
+// than 1ch, which pushed the graphs off the side of the page.
 function bar(pct, width = 15) {
     const p = Math.max(0, Math.min(100, pct || 0));
-    const full = Math.round(p / 100 * width);
-    return el("span", "bar " + level(p), "█".repeat(full), el("span", "dim", "░".repeat(width - full)));
+    const out = el("span", "gbar " + level(p));
+    out.style.width = width + "ch";
+    const fill = el("span", "fill");
+    fill.style.width = Math.round(p / 100 * width) / width * 100 + "%";
+    out.append(fill);
+    return out;
 }
 
-// Fit a series into `width` characters, keeping each slice's peak.
+// A little column graph that fills the rest of the row. A long series is
+// squeezed into `width` columns, keeping each slice's peak.
 function spark(values, width = 34, max) {
     values = values.map((v) => v ?? 0);
     if (values.length > width) {
@@ -48,7 +55,11 @@ function spark(values, width = 34, max) {
         values = out;
     }
     const top = max ?? Math.max(...values, 1);
-    return el("span", "spark", values.map((v) => SPARK[Math.min(7, Math.round(v / top * 7))]).join(""));
+    return el("span", "graph", values.map((v) => {
+        const col = el("i");
+        col.style.height = Math.max(4, Math.min(100, v / top * 100)) + "%";
+        return col;
+    }));
 }
 
 const row = (label, ...rest) => el("p", "row", el("span", "k", label),
@@ -100,7 +111,7 @@ function draw(p) {
         el("p", "gap"),
         row("CPU", bar(p.cpu), `${Math.round(p.cpu || 0)}%`),
         h.length ? row("", spark(col(1), 34, 100)) : null,
-        p.per_core && p.per_core.length ? row("core", el("span", "spark", p.per_core.slice(0, 34).map((c) => SPARK[Math.min(7, Math.round(c / 100 * 7))]).join(""))) : null,
+        p.per_core && p.per_core.length ? row("core", spark(p.per_core, 64, 100)) : null,
         row("RAM", bar(p.mem), p.mem_total ? `${bytes(p.mem_used)}/${bytes(p.mem_total)}` : `${Math.round(p.mem || 0)}%`),
         h.length ? row("", spark(col(2), 34, 100)) : null,
     ];
