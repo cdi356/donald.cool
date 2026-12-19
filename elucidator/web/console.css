@@ -69,7 +69,9 @@ main p { margin: 0; }
 /* sample player: sticks above the notice line, keeps playing across pages */
 #player { position: sticky; bottom: 3.4em; margin-top: auto; background: #000; border-top: 2px solid #00f; padding: .3em 0; }
 #player:not([hidden]) + #notice { margin-top: 0; }
-.wave { cursor: pointer; letter-spacing: 0; white-space: nowrap; overflow: hidden; user-select: none; }
+.wave { display: flex; align-items: center; gap: 1px; height: 1.6em; margin: .2em 0; cursor: pointer; overflow: hidden; user-select: none; }
+.wave i { flex: 1 1 0; min-width: 1px; background: #0ff; }
+.wave i.done { background: #ff0; }
 .controls { display: flex; flex-wrap: wrap; gap: 0 1.2ch; }
 button.link.on, .pick.on { color: #f0f; }
 .file.playing { background: #002; }
@@ -111,3 +113,40 @@ button.link.on, .pick.on { color: #f0f; }
 .gbar .fill { display: block; height: 100%; background: currentColor; }
 .graph { display: flex; flex: 1; min-width: 0; align-items: flex-end; gap: 1px; height: 1.1em; color: #0ff; overflow: hidden; }
 .graph i { flex: 1 1 0; min-width: 1px; background: currentColor; }
+
+/* side panel and columns: only on a wide screen */
+.side { display: none; }
+.cols > div + div { margin-top: 1.35em; }
+.pulse .k { width: 4ch; }
+
+@media (min-width: 1000px) {
+  body {
+    display: grid; width: min(100% - 4rem, 112ch); column-gap: 4ch; font-size: 19px;
+    grid-template-columns: 26ch minmax(0, 1fr);
+    grid-template-rows: auto 1fr auto auto auto;
+  }
+  .status, .keys { grid-column: 1 / -1; }
+  .status { border-bottom: 2px solid #00f; padding-bottom: .3em; }
+  main, #player, #notice { grid-column: 2; }
+  main { grid-row: 2; }
+  #player { grid-row: 3; }
+  #notice { grid-row: 4; }
+  .keys { grid-row: 5; }
+
+  .side { display: block; grid-column: 1; grid-row: 2 / 5; align-self: start; position: sticky; top: 0; padding-top: .8em; }
+  .side .index a { padding: .1em .5ch; }
+  .side .index a[aria-current="page"] { background: #00f; color: #ff0; }
+  .side .index a[aria-current="page"] i { color: #00f; }
+  .side .index a[aria-current="page"]::after { color: #ff0; }
+  .pulse { margin-top: 1.35em; padding-top: .6em; border-top: 2px solid #00f; }
+  .pulse:empty { display: none; }
+  .in-page { display: none; }
+
+  /* bigger graphs, and pages that are two lists sit side by side */
+  .graph { height: 2.2em; background: #000a30; }
+  .wave { height: 2.4em; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4ch; align-items: start; }
+  .cols > div + div { margin-top: 0; }
+  #links { display: grid; grid-template-columns: repeat(auto-fill, minmax(34ch, 1fr)); gap: 0 3ch; }
+  #sim, section[data-page="490"] { max-width: 60ch; }
+}

@@ -52,8 +52,6 @@ function bar(pct, width = 15) {
     return out;
 }
 
-const SPARK = "▁▂▃▄▅▆▇█";
-
 // A little column graph that fills the rest of the row. A long series is
 // squeezed into `width` columns, keeping each slice's peak.
 function spark(values, width = 34, max) {
@@ -91,19 +89,23 @@ async function showSystem() {
     if (s.cpu == null) return;
     const h = s.history;
     const col = (i) => h.map((x) => x[i]);
-    const lines = [
+    drawPulse(s);
+    const about = [
         el("p", { class: "cyan" }, s.os),
         el("p", { class: "row" }, el("span", { class: "grow" }, s.cpu_name)),
         el("p", { class: "dim" }, `${s.cores} cores, ${s.threads} threads${s.freq ? ", " + (s.freq / 1000).toFixed(2) + " GHz" : ""}`),
-        el("p", { class: "gap" }),
+    ];
+    // two columns side by side on a wide screen, one after the other on a phone
+    const lines = [
         row("CPU", bar(s.cpu), ` ${Math.round(s.cpu)}%`),
         row("", spark(col(1), 34, 100)),
         row("core", spark(s.per_core, 64, 100)),
         row("RAM", bar(s.mem.pct), ` ${bytes(s.mem.used)}/${bytes(s.mem.total)}`),
         row("", spark(col(2), 34, 100)),
     ];
+    const more = [];
     for (const g of s.gpus || []) {
-        lines.push(
+        more.push(
             row("GPU", el("span", { class: "grow" }, g.name)),
             row("", bar(g.util), ` ${g.util ?? "?"}%`),
             row("", el("span", { class: g.temp >= 80 ? "red" : "white" }, `${g.temp ?? "?"}°C`),
@@ -111,13 +113,39 @@ async function showSystem() {
                 g.power != null ? `${Math.round(g.power)}W` : ""),
         );
     }
-    lines.push(
+    more.push(
         row("NET", el("span", { class: "green" }, "↓" + rate(s.rx)), el("span", { class: "magenta" }, "↑" + rate(s.tx))),
         row("", spark(h.map((x) => (x[3] || 0) + (x[4] || 0)))),
     );
-    if (s.dr != null) lines.push(row("DISK", `read ${rate(s.dr)}`, `write ${rate(s.dw)}`));
-    fill("system", lines);
+    if (s.dr != null) more.push(row("DISK", `read ${rate(s.dr)}`, `write ${rate(s.dw)}`));
+    fill("system", about, el("div", { class: "cols gap" }, el("div", {}, lines), el("div", {}, more)));
 }
+
+// ---------- the side panel on a wide screen: every page shows how the PC is doing
+
+const wide = matchMedia("(min-width: 1000px)");
+let pulseTimer = null;
+
+function drawPulse(s) {
+    if (!s.psutil || s.cpu == null) return fill("pulse");
+    const line = (label, ...rest) => el("p", { class: "row" }, el("span", { class: "k" }, label), rest);
+    fill("pulse",
+        el("p", { class: "yellow" }, s.name.toLowerCase()),
+        line("CPU", bar(s.cpu, 10), el("span", {}, `${Math.round(s.cpu)}%`)),
+        line("RAM", bar(s.mem.pct, 10), el("span", {}, `${Math.round(s.mem.pct)}%`)),
+        (s.gpus || []).slice(0, 1).map((g) => line("GPU", bar(g.util, 10), el("span", {}, `${g.util ?? "?"}%`))),
+        line("NET", el("span", { class: "green" }, "↓" + rate(s.rx)), el("span", { class: "magenta" }, "↑" + rate(s.tx))),
+        s.boot ? line("up", el("span", { class: "dim" }, duration(s.now - s.boot))) : null);
+}
+
+// page 400 already fetches the stats, so the side panel only asks for them on the other pages
+function pulseLoop() {
+    clearTimeout(pulseTimer);
+    if (!wide.matches || current === "400") return;
+    api("/api/stats").then(drawPulse).catch(() => {});
+    pulseTimer = setTimeout(pulseLoop, document.hidden ? 30000 : 5000);
+}
+wide.addEventListener("change", pulseLoop);
 
 // ---------- 410 storage
 
@@ -247,7 +275,7 @@ const player = {
     loop: false,
     peaks: new Map(), // waveform per file, worked out in the browser
 };
-const WAVE = 38;
+const WAVE = 96; // columns in the waveform; CSS squeezes them to fit the screen
 
 function nowPlaying() {
     return player.queue[player.index];
@@ -312,8 +340,17 @@ function drawWave() {
     if (!item || !wave) return;
     const peaks = player.peaks.get(pickKey(item.root, item.path));
     const done = audio.duration ? Math.floor(audio.currentTime / audio.duration * WAVE) : 0;
-    const chars = peaks ? peaks.map((p) => SPARK[Math.min(7, Math.round(p * 7))]) : Array(WAVE).fill(peaks === false ? "─" : "·");
-    wave.replaceChildren(el("span", { class: "yellow" }, chars.slice(0, done).join("")), el("span", { class: "cyan" }, chars.slice(done).join("")));
+    // columns drawn with CSS, like the graphs, so the wave stretches to fit any width
+    const heights = peaks || Array(WAVE).fill(0);
+    if (wave.childElementCount !== WAVE || wave.dataset.key !== String(peaks && item.path)) {
+        wave.dataset.key = String(peaks && item.path);
+        wave.replaceChildren(...heights.map((p) => {
+            const col = el("i");
+            col.style.height = Math.max(6, Math.min(100, p * 100)) + "%";
+            return col;
+        }));
+    }
+    [...wave.children].forEach((col, i) => { col.className = i < done ? "done" : ""; });
     const long = audio.duration >= 60;
     document.getElementById("ptime").textContent = `${clock(audio.currentTime, long)}/${clock(audio.duration, long)}${long ? "" : "s"}`;
 }
@@ -556,8 +593,9 @@ async function showProcs() {
     const table = (rows, key) => rows.map((r) => el("p", { class: "row" }, el("span", { class: "grow" }, r.name),
         el("span", { class: key === "cpu" ? "green" : "dim" }, (r.cpu.toFixed(1) + "%").padStart(6)),
         el("span", { class: key === "mem" ? "cyan" : "dim" }, bytes(r.mem).padStart(5))));
-    fill("procs", el("p", { class: "yellow" }, "busiest"), table(p.cpu, "cpu"),
-        el("p", { class: "yellow gap" }, "biggest"), table(p.mem, "mem"));
+    fill("procs", el("div", { class: "cols" },
+        el("div", {}, el("p", { class: "yellow" }, "busiest"), table(p.cpu, "cpu")),
+        el("div", {}, el("p", { class: "yellow" }, "biggest"), table(p.mem, "mem"))));
 }
 
 // ---------- 460 the sim
@@ -697,6 +735,11 @@ function open(number) {
     pageInput.value = number;
     notice.textContent = "";
     for (const s of sections) s.hidden = s.dataset.page !== number;
+    for (const a of document.querySelectorAll(".side a")) {
+        if (a.dataset.page === number) a.setAttribute("aria-current", "page");
+        else a.removeAttribute("aria-current");
+    }
+    pulseLoop();
     clearTimeout(timer);
     const [show, every] = PAGES[number];
     if (!show) return;
