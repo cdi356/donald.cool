@@ -58,6 +58,10 @@ Codes are 4 letters (no I or O), made to be typed on a VR keyboard. In the heads
 Capitals don't matter. Ten wrong codes from one address locks that address out for 15 minutes, and
 60 wrong codes from everyone together pauses code entry for 15 minutes.
 
+Phones and tablets can't open play.donald.cool at all, logged in or not: they get a short
+"not on mobile" page instead (`web/mobile.html`). Quest and other headsets are let through.
+The console on pc.donald.cool still works on a phone.
+
 - Invites last 3 hours to a week; **end now** locks that friend out straight away.
 - To get into VR yourself, make yourself an invite like anyone else.
 
