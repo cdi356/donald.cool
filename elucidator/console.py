@@ -66,6 +66,7 @@ DEFAULTS = {
     "public_detail": True,
     "play_host": "play.donald.cool",
     "play_target": "127.0.0.1:8480",
+    "sim_dir": "",  # the-simulation folder; blank means next to this repo, e.g. C:/the-simulation
     "roots": {},
     "session_days": 30,
     "password_hash": "",
@@ -314,6 +315,30 @@ def normalize_code(text):
     return re.sub(r"[^a-z0-9]+", "-", urllib.parse.unquote_plus(str(text)).lower()).strip("-")
 
 
+_sim_cache = {"path": None, "mtime": None, "access": None}
+
+
+def sim_access(cfg):
+    """The sim's own codes (runtime/server.json), so the console can sign people in to the sim for them."""
+    folder = Path(cfg.get("sim_dir") or HERE.parent.parent / "the-simulation")
+    path = folder / "runtime" / "server.json"
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    if _sim_cache["path"] != path or _sim_cache["mtime"] != mtime:
+        access = load_json(path, {})
+        _sim_cache.update(path=path, mtime=mtime,
+                          access=access if all(access.get(k) for k in ("player", "operator", "secret")) else None)
+    return _sim_cache["access"]
+
+
+def sim_cookie(access, role):
+    """The cookie the sim itself hands out after its own code page (see netplay.token)."""
+    tok = hmac.new(access["secret"].encode(), f"{role}:{access[role]}".encode(), "sha256").hexdigest()
+    return f"sim={role}.{tok}"
+
+
 class Invites:
     """Links that let a friend into the sim, and only the sim, until they end."""
 
@@ -331,6 +356,20 @@ class Invites:
             self.items = {t: i for t, i in self.items.items() if i["expires"] > cutoff}
             save_json(INVITES_PATH, self.items)
         return token, item
+
+    def owner_code(self, renew=False):
+        """Donald's own code for getting into VR from the headset. Doesn't expire; renew it if it leaks."""
+        with self.lock:
+            current = [t for t, i in self.items.items() if i.get("owner")]
+            if current and not renew:
+                return current[0]
+            for t in current:
+                del self.items[t]
+            token = new_code(self.items)
+            self.items[token] = {"created": round(time.time()), "expires": round(time.time() + 100 * 365 * 86400),
+                                 "note": "donald (VR)", "uses": 0, "owner": True}
+            save_json(INVITES_PATH, self.items)
+            return token
 
     def valid(self, token):
         with self.lock:
@@ -840,6 +879,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"error": "bad settings"}, 400)
             self.app.activity.add("invite-made", name=item["note"] or "sim invite", **self.where())
             return self.json({"token": token, "code": token, "host": self.app.cfg["play_host"], "url": self.invite_url(token), **item})
+        if post and path == "/api/vr-code":
+            self.app.invites.owner_code(renew=True)
+            self.app.activity.add("vr-code-renewed", **self.where())
+            return self.list_invites()
         if post and path == "/api/invites/revoke":
             item = self.app.invites.revoke(str(self.body().get("token", "")))
             if item:
@@ -981,21 +1024,22 @@ class Handler(BaseHTTPRequestHandler):
     def invite_url(self, token):
         return f"https://{self.app.cfg['play_host']}/join/{token}"
 
-    def play_cookie_ok(self):
-        """Owner passes are signed; invite passes are checked against the live invite list."""
+    def play_role(self):
+        """Who's at the sim: 'operator' (donald, on the laptop), 'player' (an invite or donald's VR code), or None."""
         try:
             jar = SimpleCookie(self.headers.get("Cookie", ""))
         except CookieError:
-            return False
+            return None
         if PLAY_COOKIE not in jar:
-            return False
+            return None
         kind, _, rest = jar[PLAY_COOKIE].value.partition(".")
         if kind == "own":
             exp, _, sig = rest.partition(".")
-            return exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, sign(self.app.cfg["secret"], f"play|{exp}"))
+            ok = exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, sign(self.app.cfg["secret"], f"play|{exp}"))
+            return "operator" if ok else None
         if kind == "inv":
-            return self.app.invites.valid(rest) is not None
-        return False
+            return "player" if self.app.invites.valid(rest) else None
+        return None
 
     def play_pass(self):
         """On pc.donald.cool: if you're logged in, hand you a short-lived pass for the sim."""
@@ -1023,10 +1067,13 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/__elu/join" and get:
             return self.use_invite(query.get("code", ""))
         m = re.fullmatch(r"/join/([^/]{3,80})/?", path)
-        if m and get and (not self.play_cookie_ok() or self.app.invites.valid(normalize_code(m.group(1)))):
+        role = self.play_role()
+        if m and get and (not role or self.app.invites.valid(normalize_code(m.group(1)))):
             return self.use_invite(m.group(1))
-        if self.play_cookie_ok():
-            return self.proxy(cfg["play_target"])
+        if role == "operator" and get and path == "/" and not query:
+            return self.redirect("/monitor")  # donald on the laptop gets the sim console
+        if role:
+            return self.proxy(cfg["play_target"], role)
         if get and "upgrade" not in (self.headers.get("Connection") or "").lower():
             if path != "/":
                 return self.redirect("/")
@@ -1052,7 +1099,7 @@ class Handler(BaseHTTPRequestHandler):
         self.app.activity.add("invite-used", name=item["note"] or token, **self.where())
         self.let_in(f"inv.{token}", item["expires"] - int(time.time()))
 
-    def proxy(self, target):
+    def proxy(self, target, role=None):
         """Pass the request to the game and pipe bytes both ways. Works for pages and WebSockets alike."""
         host, _, port = target.rpartition(":")
         try:
@@ -1066,11 +1113,18 @@ class Handler(BaseHTTPRequestHandler):
             low = k.lower()
             if low in ("connection", "keep-alive", "proxy-connection") and not upgrade:
                 continue
-            if low == "cookie":  # the game never sees the console's cookies
-                v = "; ".join(c for c in v.split(";") if not c.strip().startswith((COOKIE + "=", PLAY_COOKIE + "=")))
+            if low == "cookie":  # the game never sees the console's cookies, and only the console says who you are
+                v = "; ".join(c.strip() for c in v.split(";") if not c.strip().startswith((COOKIE + "=", PLAY_COOKIE + "=", "sim=")))
                 if not v:
                     continue
             lines.append(f"{k}: {v}")
+        access = sim_access(self.app.cfg) if role else None
+        if access:  # sign them in to the sim as player or operator, so nobody types the sim's own codes
+            kept = [i for i, l in enumerate(lines) if l.lower().startswith("cookie:")]
+            if kept:
+                lines[kept[0]] += "; " + sim_cookie(access, role)
+            else:
+                lines.append("Cookie: " + sim_cookie(access, role))
         if not upgrade:
             lines.append("Connection: close")
         up.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
@@ -1109,9 +1163,11 @@ class Handler(BaseHTTPRequestHandler):
 
     def list_invites(self):
         rows = [{"token": t, "code": t, "url": self.invite_url(t), "live": i["expires"] > time.time(), **i}
-                for t, i in self.app.invites.all().items()]
+                for t, i in self.app.invites.all().items() if not i.get("owner")]
         rows.sort(key=lambda r: -r["created"])
-        self.json(rows)
+        vr = self.app.invites.owner_code()
+        self.json({"invites": rows, "host": self.app.cfg["play_host"], "vr_code": vr, "vr_url": self.invite_url(vr),
+                   "sim_linked": sim_access(self.app.cfg) is not None})
 
     # -- owner
 

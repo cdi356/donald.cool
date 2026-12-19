@@ -41,20 +41,26 @@ Then from any browser:
 
 ## The sim is locked too (page 460)
 
-play.donald.cool goes through the console. Whoever's logged in to the console gets straight in.
-Anyone else gets a page asking for an invite code (with a "donald? log in" link for you).
-To play with a friend, make an **invite** on page 460. It gets a code of two words and a number, like
-**`frog-lamp-42`**, made to be typed on a VR keyboard. They either:
+play.donald.cool goes through the console, which decides who you are and signs you in to the sim for you,
+so nobody ever types the sim's own join codes:
 
-- go to **play.donald.cool** and type the code, or
-- type **play.donald.cool/join/frog-lamp-42** straight into the address bar.
+| who | how they get in | what they get |
+|-----|-----------------|---------------|
+| you, on the laptop | page 460 → **open the sim console**, or just go to play.donald.cool while logged in | the sim's laptop console (`/monitor`): spawn, events, watch |
+| you, in the headset | your own **VR code** from page 460, e.g. `glass-echo-34` | the VR game |
+| a friend | an **invite** code from page 460, e.g. `frog-lamp-42` | the VR game only: no sim console, no stats, no files |
 
-Capitals, spaces or dashes don't matter. They get the sim and nothing else: no password, no stats, no files.
-An invite lasts 3 hours to a week, and **end now** locks them out straight away.
-Ten wrong codes from one address locks it out for 15 minutes.
-The game itself still runs as before (`py host.py --url https://play.donald.cool` on port 8480), and the
-console passes pages and WebSockets through to it. Change the address or port with `play_host` and
-`play_target` in config.json.
+Codes are two words and a number, made to be typed on a VR keyboard. In the headset, go to
+**play.donald.cool** and type the code, or type **play.donald.cool/join/frog-lamp-42** in the address bar.
+Capitals, spaces or dashes don't matter. Ten wrong codes from one address locks it out for 15 minutes.
+
+- Invites last 3 hours to a week; **end now** locks that friend out straight away.
+- Your VR code doesn't expire. If it ever leaks, **make a new VR code** on page 460.
+
+**Setup:** the sim has to sit next to this repo (`C:\the-simulation` beside `C:\donald.cool`), or set
+`"sim_dir"` in config.json. Start it with `py host.py --url https://play.donald.cool`. The console reads the
+sim's `runtime\server.json` to sign people in, so start the sim once before you test. If page 460 says it
+can't find the sim's codes, that's why. Change the address or port with `play_host` and `play_target`.
 
 ## How it fits together
 
@@ -94,7 +100,15 @@ Steps 1–3 work either way.
    Then add a public hostname: subdomain `pc`, domain `donald.cool`, service HTTP, URL `127.0.0.1:8470`.
    For the game, add another: subdomain `play`, URL `127.0.0.1:8470`. That's the **console's** port, not
    the game's: the console checks who's asking, then passes them through to the game on 8480.
-5. **Check it.** On your phone with Wi-Fi off, open https://pc.donald.cool, log in, make a link to
+5. **The sim.** In a normal PowerShell:
+   ```
+   git clone https://github.com/cdi356/the-simulation C:\the-simulation
+   cd C:\the-simulation
+   py host.py --url https://play.donald.cool
+   ```
+   Git asks you to sign in to GitHub, since the repo is private. Leave that window open while people play.
+   (Ignore the codes it prints: the console signs people in for you.)
+6. **Check it.** On your phone with Wi-Fi off, open https://pc.donald.cool, log in, make a link to
    something in the Share folder, and open the link in a private tab.
 
 ## Day to day

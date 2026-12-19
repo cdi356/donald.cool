@@ -485,7 +485,7 @@ async function showLinks() {
 const KIND = {
     "login": ["logged in", "green"], "login-failed": ["wrong password", "red"], "download": ["downloaded", "cyan"],
     "link-made": ["link made", "yellow"], "invite-made": ["sim invite made", "yellow"],
-    "invite-used": ["joined the sim", "cyan"], "invite-revoked": ["sim invite ended", "yellow"], "fetched": ["saved to device", "cyan"], "link-revoked": ["link deleted", "yellow"], "logout-all": ["signed all out", "magenta"],
+    "invite-used": ["joined the sim", "cyan"], "invite-revoked": ["sim invite ended", "yellow"], "fetched": ["saved to device", "cyan"], "vr-code-renewed": ["new VR code", "magenta"], "link-revoked": ["link deleted", "yellow"], "logout-all": ["signed all out", "magenta"],
 };
 
 async function showActivity() {
@@ -516,28 +516,37 @@ async function showProcs() {
 
 const INVITE_FOR = [["3 hours", 3], ["tonight (12h)", 12], ["1 day", 24], ["1 week", 168]];
 
+function codeBlock(host, code, url) {
+    return [
+        el("p", {}, "on the headset, go to"),
+        el("p", { class: "yellow" }, host),
+        el("p", {}, "and type the code:"),
+        el("p", { class: "invite-code" }, code),
+        el("p", { class: "dim wrap" }, "or the whole address: ", el("a", { href: url, target: "_blank", rel: "noopener" }, url.replace("https://", ""))),
+        el("button", { class: "btn", onclick: () => copyText(code, notice) }, "copy code"),
+        el("button", { class: "btn alt", onclick: () => copyText(url, notice) }, "copy link"),
+    ];
+}
+
 async function showSim() {
-    const rows = await api("/api/invites");
+    const d = await api("/api/invites");
     const hours = el("select", {}, options(INVITE_FOR, 12));
     const note = el("input", { maxlength: 100, placeholder: "who it's for" });
     const result = el("div");
     const make = async () => {
         try {
             const inv = await api("/api/invites", { hours: Number(hours.value), note: note.value });
-            result.replaceChildren(
-                el("p", { class: "gap green" }, "invite ready. in VR they go to"),
-                el("p", { class: "yellow" }, inv.host),
-                el("p", {}, "and type the code:"),
-                el("p", { class: "invite-code" }, inv.code),
-                el("p", { class: "dim wrap" }, "or the whole link: ", el("a", { href: inv.url, target: "_blank", rel: "noopener" }, inv.url)),
-                el("button", { class: "btn", onclick: () => copyText(inv.code, notice) }, "copy code"),
-                el("button", { class: "btn alt", onclick: () => copyText(inv.url, notice) }, "copy link"),
-            );
-            copyText(inv.url, notice);
+            result.replaceChildren(el("p", { class: "gap green" }, "invite ready."), codeBlock(inv.host, inv.code, inv.url));
+            copyText(inv.code, notice);
         } catch (e) { fail(e); }
     };
+    const renew = async () => {
+        if (!confirm("make a new VR code? the old one stops working, and the headset needs the new one.")) return;
+        await api("/api/vr-code", {}).catch(fail);
+        showSim().catch(fail);
+    };
     const now = Date.now() / 1000;
-    const list = rows.map((i) => el("div", { class: "panel" },
+    const list = d.invites.map((i) => el("div", { class: "panel" },
         el("p", { class: "row" }, el("span", { class: "grow " + (i.live ? "" : "dim") }, i.note || "sim invite"),
             el("span", { class: i.live ? "green" : "dim" }, i.code)),
         el("p", { class: "row" },
@@ -556,15 +565,26 @@ async function showSim() {
                 },
             }, i.live ? "end now" : "remove"))));
     fill("sim",
-        el("p", {}, "the sim is locked behind your password too."),
-        el("p", { class: "gap" }, el("a", { class: "btn", href: "/play-pass", target: "_blank", rel: "noopener" }, "open the sim")),
-        el("p", { class: "gap yellow" }, "invite a friend"),
-        el("p", { class: "dim wrap" }, "an invite opens the sim and nothing else: no stats, no files. it stops working when it ends or you end it."),
+        d.sim_linked ? null : el("p", { class: "red wrap" },
+            "can't find the sim's codes on the PC, so the sim will still ask for its own code. " +
+            "start the sim once, and check \"sim_dir\" in config.json points at the-simulation folder."),
+
+        el("p", { class: "yellow" }, "your laptop console"),
+        el("p", { class: "dim wrap" }, "spawn things, run events and watch the players from outside the headset."),
+        el("p", {}, el("a", { class: "btn", href: "/play-pass", target: "_blank", rel: "noopener" }, "open the sim console")),
+
+        el("p", { class: "gap yellow" }, "your way into VR"),
+        el("p", { class: "dim wrap" }, "your own code. it doesn't expire, and it only opens the VR game."),
+        codeBlock(d.host, d.vr_code, d.vr_url),
+        el("p", {}, el("button", { class: "link red", onclick: renew }, "make a new VR code")),
+
+        el("p", { class: "gap yellow" }, "invite a friend into VR"),
+        el("p", { class: "dim wrap" }, "an invite opens the VR game and nothing else: no sim console, no stats, no files."),
         el("label", { class: "field" }, el("span", {}, "lasts"), hours),
         el("label", { class: "field" }, el("span", {}, "for"), note),
         el("button", { class: "btn", onclick: make }, "make invite"),
         result,
-        rows.length ? el("p", { class: "gap yellow" }, "invites") : null,
+        d.invites.length ? el("p", { class: "gap yellow" }, "invites") : null,
         list);
 }
 
