@@ -89,3 +89,8 @@ button.link.on, .pick.on { color: #f0f; }
 .keys a:nth-child(4) { background: #0ff; }
 .keys a:hover, .keys a:focus-visible { background: #fff; }
 [hidden] { display: none !important; }
+
+/* the sim's invite-code page: big enough to read and hit in a VR headset */
+.join input.code { display: block; width: 100%; font-size: 1.6em; padding: .3em .5ch; color: #0f0; letter-spacing: .05em; }
+.join .big-btn { font-size: 1.4em; padding: .3em 2ch; margin-top: .6em; }
+.invite-code { font-size: 1.5em; color: #0f0; letter-spacing: .05em; margin: .2em 0; }

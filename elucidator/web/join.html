@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="robots" content="noindex">
+    <title>the sim - donald.cool</title>
+    <link rel="stylesheet" href="/__elu/static/console.css">
+    <link rel="icon" type="image/png" href="/__elu/static/favicon.png">
+</head>
+<body class="join">
+
+<header class="status">
+    <label>P<input id="page" value="500" disabled aria-label="Page number"></label>
+    <a href="https://donald.cool">donald.cool</a>
+    <span id="clock"></span>
+</header>
+
+<main>
+    <img class="logo" src="/__elu/static/logo.svg" alt="donald.cool">
+    <h2>the sim <small class="red">invite only</small></h2>
+    <p>got an invite code? type it here.</p>
+    <form action="/__elu/join" method="get" class="gap">
+        <input class="big code" name="code" placeholder="frog-lamp-42" autocomplete="off" autocapitalize="off"
+               spellcheck="false" enterkeyhint="go" required autofocus aria-label="invite code">
+        <button class="btn big-btn">join</button>
+    </form>
+    <p id="why" class="red gap" role="status"></p>
+    <p class="gap dim wrap">spaces or dashes, capitals or not: it all works.</p>
+    <p class="gap"><a href="https://pc.donald.cool/play-pass">donald? log in</a></p>
+</main>
+
+<p id="notice" role="status"></p>
+
+<script src="/__elu/static/common.js"></script>
+<script src="/__elu/static/join.js"></script>
+</body>
+</html>

@@ -42,9 +42,16 @@ Then from any browser:
 ## The sim is locked too (page 460)
 
 play.donald.cool goes through the console. Whoever's logged in to the console gets straight in.
-Anyone else is sent to the login page. To play with a friend, make an **invite** on page 460:
-they open the link and land in the sim, without the password and without any access to stats or files.
+Anyone else gets a page asking for an invite code (with a "donald? log in" link for you).
+To play with a friend, make an **invite** on page 460. It gets a code of two words and a number, like
+**`frog-lamp-42`**, made to be typed on a VR keyboard. They either:
+
+- go to **play.donald.cool** and type the code, or
+- type **play.donald.cool/join/frog-lamp-42** straight into the address bar.
+
+Capitals, spaces or dashes don't matter. They get the sim and nothing else: no password, no stats, no files.
 An invite lasts 3 hours to a week, and **end now** locks them out straight away.
+Ten wrong codes from one address locks it out for 15 minutes.
 The game itself still runs as before (`py host.py --url https://play.donald.cool` on port 8480), and the
 console passes pages and WebSockets through to it. Change the address or port with `play_host` and
 `play_target` in config.json.

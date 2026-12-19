@@ -279,6 +279,41 @@ class Shares:
             return {t: dict(s) for t, s in self.items.items()}
 
 
+# Short, common, easy-to-spell words for invite codes you can type on a VR keyboard: frog-lamp-42
+CODE_WORDS = """
+acorn apple arrow atlas bacon badge bagel banjo basil beach beard berry bison blaze bloom board
+boat bonus boots brick brush bubble cabin cactus camel candy canoe cargo cedar chalk charm cheese
+chess chili cider cliff cloud clover cobra comet coral cosmic cotton crab crane crown cube daisy
+delta denim desert diner disco dolphin donut dragon drum eagle echo ember falcon fern fiddle flame
+flute fossil frog frost galaxy garden gecko ghost giant ginger glass globe gold goose grape gravy
+guitar hammer harbor hawk hazel honey hotel igloo indigo iron island ivory jacket jade jazz jelly
+jungle karma kayak kettle kiwi koala ladder lagoon lamp laser lemon lilac lime lion llama lobster
+lotus lucky magnet mango maple marble meadow melon meteor mint mirror mocha moose moss motor mango
+neon nickel noodle nova oasis ocean olive onion orbit otter oyster paddle panda paper parrot peach
+pearl pepper piano pickle pilot pixel planet plum polar pony poppy pretzel pump puzzle quartz quilt
+rabbit radar radio raven reef rhino ribbon river robin robot rocket ruby saddle salsa salt sandal
+saturn scarf shark shell silver sketch sloth snake socket solar sonic spark spice sponge squid
+star storm sugar summit sunny surf swan taco tango tiger timber toast tomato topaz torch tower
+tractor tulip tuna turtle tuxedo umbrella unicorn valley velvet violet volcano waffle walrus wasabi
+whale wizard wolf yeti yogurt zebra zero zigzag
+""".split()
+CODE_WORDS = sorted(set(CODE_WORDS))
+
+
+def new_code(taken):
+    rng = secrets.SystemRandom()
+    while True:
+        a, b = rng.sample(CODE_WORDS, 2)
+        code = f"{a}-{b}-{rng.randint(10, 99)}"
+        if code not in taken:
+            return code
+
+
+def normalize_code(text):
+    """'Frog Lamp 42', 'frog_lamp_42 ' and 'frog-lamp-42' are all the same code."""
+    return re.sub(r"[^a-z0-9]+", "-", urllib.parse.unquote_plus(str(text)).lower()).strip("-")
+
+
 class Invites:
     """Links that let a friend into the sim, and only the sim, until they end."""
 
@@ -290,7 +325,7 @@ class Invites:
         now = time.time()
         item = {"created": round(now), "expires": round(now + float(hours) * 3600), "note": str(note or "")[:100], "uses": 0}
         with self.lock:
-            token = secrets.token_urlsafe(12)
+            token = new_code(self.items)
             self.items[token] = item
             cutoff = now - 7 * 86400  # forget invites a week after they end
             self.items = {t: i for t, i in self.items.items() if i["expires"] > cutoff}
@@ -586,6 +621,7 @@ class App:
         self.invites = Invites()
         self.activity = Activity()
         self.limiter = Limiter()
+        self.code_limiter = Limiter(tries=10)  # wrong invite codes
         self.monitor = Monitor()
         self.local_key = local_key()
 
@@ -803,7 +839,7 @@ class Handler(BaseHTTPRequestHandler):
             except (TypeError, ValueError):
                 return self.json({"error": "bad settings"}, 400)
             self.app.activity.add("invite-made", name=item["note"] or "sim invite", **self.where())
-            return self.json({"token": token, "url": self.invite_url(token), **item})
+            return self.json({"token": token, "code": token, "host": self.app.cfg["play_host"], "url": self.invite_url(token), **item})
         if post and path == "/api/invites/revoke":
             item = self.app.invites.revoke(str(self.body().get("token", "")))
             if item:
@@ -943,7 +979,7 @@ class Handler(BaseHTTPRequestHandler):
     # -- the sim, behind the same lock
 
     def invite_url(self, token):
-        return f"https://{self.app.cfg['play_host']}{PLAY_PASS}?invite={token}"
+        return f"https://{self.app.cfg['play_host']}/join/{token}"
 
     def play_cookie_ok(self):
         """Owner passes are signed; invite passes are checked against the live invite list."""
@@ -972,26 +1008,49 @@ class Handler(BaseHTTPRequestHandler):
 
     def play_gate(self, path, query):
         cfg = self.app.cfg
-        if path == PLAY_PASS:
-            cookie = None
-            ticket, invite = query.get("pass", ""), query.get("invite", "")
+        get = self.command in ("GET", "HEAD")
+        if path.startswith("/__elu/static/") and get:  # the code page's own files, out of the game's way
+            return self.static(path[len("/__elu/static/"):])
+        if path == PLAY_PASS and get:
+            if query.get("invite"):
+                return self.use_invite(query["invite"])
+            ticket = query.get("pass", "")
             exp, _, sig = ticket.partition(".")
-            if exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, sign(cfg["secret"], f"pass|{exp}")):
-                days = int(time.time()) + int(cfg["session_days"]) * 86400
-                cookie, age = f"own.{days}.{sign(cfg['secret'], f'play|{days}')}", days - int(time.time())
-            elif invite and (item := self.app.invites.valid(invite)):
-                self.app.invites.used(invite)
-                self.app.activity.add("invite-used", name=item["note"] or "sim invite", **self.where())
-                cookie, age = f"inv.{invite}", item["expires"] - int(time.time())
-            if not cookie:
-                return self.send(403, b"this invite has ended or doesn't exist. ask donald for a new one.")
-            return self.send(303, extra={"Location": "/", "Set-Cookie":
-                             f"{PLAY_COOKIE}={cookie}; Path=/; Max-Age={age}; HttpOnly; Secure; SameSite=Lax"})
-        if not self.play_cookie_ok():
-            if path.startswith("/") and self.command in ("GET", "HEAD") and "upgrade" not in (self.headers.get("Connection") or "").lower():
-                return self.redirect(f"{cfg['public_url']}/play-pass")
-            return self.send(401, b"locked")
-        self.proxy(cfg["play_target"])
+            if not (exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, sign(cfg["secret"], f"pass|{exp}"))):
+                return self.redirect("/?bad=1")
+            days = int(time.time()) + int(cfg["session_days"]) * 86400
+            return self.let_in(f"own.{days}.{sign(cfg['secret'], f'play|{days}')}", days - int(time.time()))
+        if path == "/__elu/join" and get:
+            return self.use_invite(query.get("code", ""))
+        m = re.fullmatch(r"/join/([^/]{3,80})/?", path)
+        if m and get and (not self.play_cookie_ok() or self.app.invites.valid(normalize_code(m.group(1)))):
+            return self.use_invite(m.group(1))
+        if self.play_cookie_ok():
+            return self.proxy(cfg["play_target"])
+        if get and "upgrade" not in (self.headers.get("Connection") or "").lower():
+            if path != "/":
+                return self.redirect("/")
+            return self.static("join.html")  # type an invite code, or log in if you're donald
+        return self.send(401, b"locked")
+
+    def let_in(self, cookie, age):
+        self.send(303, extra={"Location": "/", "Set-Cookie":
+                              f"{PLAY_COOKIE}={cookie}; Path=/; Max-Age={age}; HttpOnly; Secure; SameSite=Lax"})
+
+    def use_invite(self, raw):
+        ip = self.client_ip()
+        if self.app.code_limiter.blocked(ip):
+            return self.redirect("/?wait=1")
+        token = normalize_code(raw)
+        item = self.app.invites.valid(token) if token else None
+        if not item:
+            self.app.code_limiter.fail(ip)
+            time.sleep(0.5)
+            return self.redirect("/?bad=1")
+        self.app.code_limiter.clear(ip)
+        self.app.invites.used(token)
+        self.app.activity.add("invite-used", name=item["note"] or token, **self.where())
+        self.let_in(f"inv.{token}", item["expires"] - int(time.time()))
 
     def proxy(self, target):
         """Pass the request to the game and pipe bytes both ways. Works for pages and WebSockets alike."""
@@ -1049,7 +1108,7 @@ class Handler(BaseHTTPRequestHandler):
                 pass
 
     def list_invites(self):
-        rows = [{"token": t, "url": self.invite_url(t), "live": i["expires"] > time.time(), **i}
+        rows = [{"token": t, "code": t, "url": self.invite_url(t), "live": i["expires"] > time.time(), **i}
                 for t, i in self.app.invites.all().items()]
         rows.sort(key=lambda r: -r["created"])
         self.json(rows)
