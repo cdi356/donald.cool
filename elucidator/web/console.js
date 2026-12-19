@@ -484,7 +484,8 @@ async function showLinks() {
 
 const KIND = {
     "login": ["logged in", "green"], "login-failed": ["wrong password", "red"], "download": ["downloaded", "cyan"],
-    "link-made": ["link made", "yellow"], "link-revoked": ["link deleted", "yellow"], "logout-all": ["signed all out", "magenta"],
+    "link-made": ["link made", "yellow"], "invite-made": ["sim invite made", "yellow"],
+    "invite-used": ["joined the sim", "cyan"], "invite-revoked": ["sim invite ended", "yellow"], "fetched": ["saved to device", "cyan"], "link-revoked": ["link deleted", "yellow"], "logout-all": ["signed all out", "magenta"],
 };
 
 async function showActivity() {
@@ -511,11 +512,61 @@ async function showProcs() {
         el("p", { class: "yellow gap" }, "biggest"), table(p.mem, "mem"));
 }
 
+// ---------- 460 the sim
+
+const INVITE_FOR = [["3 hours", 3], ["tonight (12h)", 12], ["1 day", 24], ["1 week", 168]];
+
+async function showSim() {
+    const rows = await api("/api/invites");
+    const hours = el("select", {}, options(INVITE_FOR, 12));
+    const note = el("input", { maxlength: 100, placeholder: "who it's for" });
+    const result = el("div");
+    const make = async () => {
+        try {
+            const inv = await api("/api/invites", { hours: Number(hours.value), note: note.value });
+            result.replaceChildren(
+                el("p", { class: "gap green" }, "invite ready:"),
+                el("p", { class: "wrap" }, el("a", { href: inv.url, target: "_blank", rel: "noopener" }, inv.url)),
+                el("button", { class: "btn", onclick: () => copyText(inv.url, notice) }, "copy invite"),
+            );
+            copyText(inv.url, notice);
+            setTimeout(() => showSim().catch(fail), 4000);
+        } catch (e) { fail(e); }
+    };
+    const now = Date.now() / 1000;
+    const list = rows.map((i) => el("div", { class: "panel" },
+        el("p", { class: "row" }, el("span", { class: "grow " + (i.live ? "" : "dim") }, i.note || "sim invite")),
+        el("p", { class: "row" },
+            i.live ? el("span", { class: "green" }, "ends in " + duration(i.expires - now)) : el("span", { class: "red" }, "ended"),
+            el("span", { class: "dim" }, `opened ${i.uses}×`)),
+        el("p", {},
+            i.live ? el("button", { class: "link", onclick: () => copyText(i.url, notice) }, "copy") : null,
+            i.live ? " " : null,
+            el("button", {
+                class: "link red", onclick: async () => {
+                    if (i.live && !confirm(`end the invite for ${i.note || "this friend"}? they'll be locked out.`)) return;
+                    await api("/api/invites/revoke", { token: i.token }).catch(fail);
+                    showSim().catch(fail);
+                },
+            }, i.live ? "end now" : "remove"))));
+    fill("sim",
+        el("p", {}, "the sim is locked behind your password too."),
+        el("p", { class: "gap" }, el("a", { class: "btn", href: "/play-pass", target: "_blank", rel: "noopener" }, "open the sim")),
+        el("p", { class: "gap yellow" }, "invite a friend"),
+        el("p", { class: "dim wrap" }, "an invite opens the sim and nothing else: no stats, no files. it stops working when it ends or you end it."),
+        el("label", { class: "field" }, el("span", {}, "lasts"), hours),
+        el("label", { class: "field" }, el("span", {}, "for"), note),
+        el("button", { class: "btn", onclick: make }, "make invite"),
+        result,
+        rows.length ? el("p", { class: "gap yellow" }, "invites") : null,
+        list);
+}
+
 // ---------- pages
 
 const PAGES = {
     400: [showSystem, 2000], 410: [showStorage, 30000], 420: [showFiles, 0], 430: [showLinks, 0],
-    440: [showActivity, 15000], 450: [showProcs, 3000], 490: [null, 0],
+    440: [showActivity, 15000], 450: [showProcs, 3000], 460: [showSim, 0], 490: [null, 0],
 };
 
 function open(number) {

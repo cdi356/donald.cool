@@ -21,6 +21,7 @@ import platform
 import re
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import threading
@@ -43,10 +44,13 @@ WEB = HERE / "web"
 DATA = HERE / "data"
 CONFIG_PATH = HERE / "config.json"
 SHARES_PATH = DATA / "shares.json"
+INVITES_PATH = DATA / "invites.json"
 ACTIVITY_PATH = DATA / "activity.jsonl"
 LOCAL_KEY_PATH = DATA / "local.key"
 
 COOKIE = "elu"
+PLAY_COOKIE = "elu_play"
+PLAY_PASS = "/__elu/pass"  # the one path the console keeps for itself on the game's address
 PBKDF2_ITERS = 600_000
 TOKEN_RE = r"[A-Za-z0-9_-]{8,32}"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # keep pythonw from flashing consoles
@@ -60,6 +64,8 @@ DEFAULTS = {
     "pulse_origins": ["https://donald.cool", "https://www.donald.cool"],
     "public_pulse": True,
     "public_detail": True,
+    "play_host": "play.donald.cool",
+    "play_target": "127.0.0.1:8480",
     "roots": {},
     "session_days": 30,
     "password_hash": "",
@@ -271,6 +277,46 @@ class Shares:
     def all(self):
         with self.lock:
             return {t: dict(s) for t, s in self.items.items()}
+
+
+class Invites:
+    """Links that let a friend into the sim, and only the sim, until they end."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.items = load_json(INVITES_PATH, {})
+
+    def create(self, hours, note=""):
+        now = time.time()
+        item = {"created": round(now), "expires": round(now + float(hours) * 3600), "note": str(note or "")[:100], "uses": 0}
+        with self.lock:
+            token = secrets.token_urlsafe(12)
+            self.items[token] = item
+            cutoff = now - 7 * 86400  # forget invites a week after they end
+            self.items = {t: i for t, i in self.items.items() if i["expires"] > cutoff}
+            save_json(INVITES_PATH, self.items)
+        return token, item
+
+    def valid(self, token):
+        with self.lock:
+            item = self.items.get(token)
+            return dict(item) if item and item["expires"] > time.time() else None
+
+    def used(self, token):
+        with self.lock:
+            if token in self.items:
+                self.items[token]["uses"] += 1
+                save_json(INVITES_PATH, self.items)
+
+    def revoke(self, token):
+        with self.lock:
+            item = self.items.pop(token, None)
+            save_json(INVITES_PATH, self.items)
+            return item
+
+    def all(self):
+        with self.lock:
+            return {t: dict(i) for t, i in self.items.items()}
 
 
 # ---------------------------------------------------------------- what the machine is
@@ -537,6 +583,7 @@ class App:
         DATA.mkdir(parents=True, exist_ok=True)
         self._cfg, self._mtime = None, None
         self.shares = Shares()
+        self.invites = Invites()
         self.activity = Activity()
         self.limiter = Limiter()
         self.monitor = Monitor()
@@ -682,6 +729,13 @@ class Handler(BaseHTTPRequestHandler):
         path, query = url.path, dict(urllib.parse.parse_qsl(url.query))
         get, post = self.command in ("GET", "HEAD"), self.command == "POST"
 
+        # play.donald.cool comes through here too: check the visitor, then hand over to the game
+        host = (self.headers.get("Host") or "").split(":")[0].lower()
+        if host and host == str(self.app.cfg.get("play_host") or "").lower():
+            return self.play_gate(path, query)
+        if path == "/play-pass" and get:
+            return self.play_pass()
+
         # anyone
         if path == "/api/pulse" and get:
             return self.pulse()
@@ -698,7 +752,9 @@ class Handler(BaseHTTPRequestHandler):
         if m and get:
             return self.share_info(m.group(1))
         if path == "/login" and get:
-            return self.redirect("/") if self.authed() else self.static("login.html")
+            nxt = query.get("next", "/")
+            safe = nxt if nxt.startswith("/") and not nxt.startswith("//") and "\\" not in nxt else "/"
+            return self.redirect(safe) if self.authed() == "cookie" else self.static("login.html")
         if path == "/api/login" and post:
             return self.login()
 
@@ -715,7 +771,8 @@ class Handler(BaseHTTPRequestHandler):
 
         cfg, mon = self.app.cfg, self.app.monitor
         if get and path == "/api/me":
-            return self.json({"name": cfg["name"], "public_url": cfg["public_url"], "roots": list(cfg["roots"])})
+            return self.json({"name": cfg["name"], "public_url": cfg["public_url"], "roots": list(cfg["roots"]),
+                              "play_url": f"https://{cfg['play_host']}" if cfg.get("play_host") else None})
         if get and path == "/api/stats":
             return self.json({"name": cfg["name"], **mon.stats()})
         if get and path == "/api/storage":
@@ -737,6 +794,21 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(self.app.activity.recent())
         if post and path == "/api/shares":
             return self.create_share(who)
+        if get and path == "/api/invites":
+            return self.list_invites()
+        if post and path == "/api/invites":
+            data = self.body()
+            try:
+                token, item = self.app.invites.create(float(data.get("hours", 24)) or 24, data.get("note", ""))
+            except (TypeError, ValueError):
+                return self.json({"error": "bad settings"}, 400)
+            self.app.activity.add("invite-made", name=item["note"] or "sim invite", **self.where())
+            return self.json({"token": token, "url": self.invite_url(token), **item})
+        if post and path == "/api/invites/revoke":
+            item = self.app.invites.revoke(str(self.body().get("token", "")))
+            if item:
+                self.app.activity.add("invite-revoked", name=item["note"] or "sim invite", **self.where())
+            return self.json({"ok": bool(item)})
         if post and path == "/api/shares/revoke":
             token = str(self.body().get("token", ""))
             item = self.app.shares.revoke(token)
@@ -867,6 +939,120 @@ class Handler(BaseHTTPRequestHandler):
                     z.write(full, arcname)
                 except OSError:
                     continue  # locked or vanished file: skip it, keep the rest
+
+    # -- the sim, behind the same lock
+
+    def invite_url(self, token):
+        return f"https://{self.app.cfg['play_host']}{PLAY_PASS}?invite={token}"
+
+    def play_cookie_ok(self):
+        """Owner passes are signed; invite passes are checked against the live invite list."""
+        try:
+            jar = SimpleCookie(self.headers.get("Cookie", ""))
+        except CookieError:
+            return False
+        if PLAY_COOKIE not in jar:
+            return False
+        kind, _, rest = jar[PLAY_COOKIE].value.partition(".")
+        if kind == "own":
+            exp, _, sig = rest.partition(".")
+            return exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, sign(self.app.cfg["secret"], f"play|{exp}"))
+        if kind == "inv":
+            return self.app.invites.valid(rest) is not None
+        return False
+
+    def play_pass(self):
+        """On pc.donald.cool: if you're logged in, hand you a short-lived pass for the sim."""
+        cfg = self.app.cfg
+        if self.authed() != "cookie":
+            return self.redirect("/login?next=/play-pass")
+        exp = int(time.time()) + 120
+        ticket = f"{exp}.{sign(cfg['secret'], f'pass|{exp}')}"
+        self.redirect(f"https://{cfg['play_host']}{PLAY_PASS}?pass={ticket}")
+
+    def play_gate(self, path, query):
+        cfg = self.app.cfg
+        if path == PLAY_PASS:
+            cookie = None
+            ticket, invite = query.get("pass", ""), query.get("invite", "")
+            exp, _, sig = ticket.partition(".")
+            if exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, sign(cfg["secret"], f"pass|{exp}")):
+                days = int(time.time()) + int(cfg["session_days"]) * 86400
+                cookie, age = f"own.{days}.{sign(cfg['secret'], f'play|{days}')}", days - int(time.time())
+            elif invite and (item := self.app.invites.valid(invite)):
+                self.app.invites.used(invite)
+                self.app.activity.add("invite-used", name=item["note"] or "sim invite", **self.where())
+                cookie, age = f"inv.{invite}", item["expires"] - int(time.time())
+            if not cookie:
+                return self.send(403, b"this invite has ended or doesn't exist. ask donald for a new one.")
+            return self.send(303, extra={"Location": "/", "Set-Cookie":
+                             f"{PLAY_COOKIE}={cookie}; Path=/; Max-Age={age}; HttpOnly; Secure; SameSite=Lax"})
+        if not self.play_cookie_ok():
+            if path.startswith("/") and self.command in ("GET", "HEAD") and "upgrade" not in (self.headers.get("Connection") or "").lower():
+                return self.redirect(f"{cfg['public_url']}/play-pass")
+            return self.send(401, b"locked")
+        self.proxy(cfg["play_target"])
+
+    def proxy(self, target):
+        """Pass the request to the game and pipe bytes both ways. Works for pages and WebSockets alike."""
+        host, _, port = target.rpartition(":")
+        try:
+            up = socket.create_connection((host, int(port)), timeout=10)
+        except OSError:
+            return self.send(502, b"the sim isn't running on the PC right now.")
+        up.settimeout(None)
+        upgrade = "upgrade" in (self.headers.get("Connection") or "").lower()
+        lines = [f"{self.command} {self.path} HTTP/1.1"]
+        for k, v in self.headers.items():
+            low = k.lower()
+            if low in ("connection", "keep-alive", "proxy-connection") and not upgrade:
+                continue
+            if low == "cookie":  # the game never sees the console's cookies
+                v = "; ".join(c for c in v.split(";") if not c.strip().startswith((COOKIE + "=", PLAY_COOKIE + "=")))
+                if not v:
+                    continue
+            lines.append(f"{k}: {v}")
+        if not upgrade:
+            lines.append("Connection: close")
+        up.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
+        self.close_connection = True
+
+        def upstream():  # browser -> game (request body, WebSocket frames)
+            try:
+                while True:
+                    data = self.rfile.read1(65536)
+                    if not data:
+                        break
+                    up.sendall(data)
+            except OSError:
+                pass
+            finally:
+                try:
+                    up.shutdown(socket.SHUT_WR)
+                except OSError:
+                    pass
+
+        threading.Thread(target=upstream, daemon=True).start()
+        try:
+            while True:  # game -> browser
+                data = up.recv(65536)
+                if not data:
+                    break
+                self.connection.sendall(data)
+        except OSError:
+            pass
+        finally:
+            up.close()
+            try:
+                self.connection.shutdown(socket.SHUT_RDWR)
+            except OSError:
+                pass
+
+    def list_invites(self):
+        rows = [{"token": t, "url": self.invite_url(t), "live": i["expires"] > time.time(), **i}
+                for t, i in self.app.invites.all().items()]
+        rows.sort(key=lambda r: -r["created"])
+        self.json(rows)
 
     # -- owner
 

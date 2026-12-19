@@ -15,7 +15,9 @@ form.addEventListener("submit", async (e) => {
         });
         const data = await r.json().catch(() => ({}));
         if (r.ok) {
-            location.href = "/";
+            // back to where you were headed (the sim, say), but only ever somewhere on this site
+            const next = new URLSearchParams(location.search).get("next") || "/";
+            location.href = next.startsWith("/") && !next.startsWith("//") && !next.includes("\\") ? next : "/";
             return;
         }
         notice.textContent = data.error || "that didn't work.";
