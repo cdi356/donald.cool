@@ -17,8 +17,11 @@ Roughly in the order I'd build them. ★ = small job on top of what's already th
 
 ## nice to have
 
-- **★ Play media in the browser**: share links already support seeking, so a video or song can play
-  in the page instead of downloading. Good for sending clips.
+- **★ Play on share links**: the console's audio player works only when logged in. The public share page
+  could play audio and video too, so a friend can hear a beat before downloading it.
+- **Sample tags and favourites** kept on the PC, plus BPM and key read from file names
+  (`dark pad 90bpm Cmin.wav`), with a filter.
+- **Drag to the DAW**: on the laptop, a small helper that saves picks straight into the DAW's sample folder.
 - **★ QR code** for any share link, so a phone in the room can grab a file.
 - **★ Clipboard bridge**: send text or a URL from your phone to the PC's clipboard, and back.
 - **Long-term history** in SQLite: a week of CPU, GPU and temperatures, plus an uptime and power-on log.

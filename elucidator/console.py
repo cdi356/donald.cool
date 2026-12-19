@@ -73,6 +73,11 @@ STATIC_TYPES = {
     ".png": "image/png",
 }
 
+AUDIO_TYPES = {
+    ".wav": "audio/wav", ".mp3": "audio/mpeg", ".flac": "audio/flac", ".ogg": "audio/ogg", ".opus": "audio/ogg",
+    ".m4a": "audio/mp4", ".aac": "audio/aac", ".aif": "audio/aiff", ".aiff": "audio/aiff",
+}
+
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
 
@@ -534,6 +539,14 @@ class App:
         return base, target
 
 
+def folder_entries(path):
+    """Every file under a folder, named relative to the folder's parent."""
+    for folder, _, names in os.walk(path):
+        for name in names:
+            full = Path(folder) / name
+            yield full, full.relative_to(path.parent).as_posix()
+
+
 class ZipStream:
     """Lets zipfile write straight into the HTTP response."""
 
@@ -584,12 +597,13 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype)
         if length is not None:
             self.send_header("Content-Length", str(length))
-        self.send_header("Cache-Control", "no-store")
+        extra = dict(extra or {})
+        self.send_header("Cache-Control", extra.pop("Cache-Control", "no-store"))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
         self.send_header("Content-Security-Policy", CSP)
-        for k, v in (extra or {}).items():
+        for k, v in extra.items():
             self.send_header(k, v)
         self.end_headers()
 
@@ -688,6 +702,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.files(query.get("root", ""), query.get("path", ""))
         if get and path == "/api/shares":
             return self.list_shares()
+        if get and path == "/api/raw":
+            return self.raw(query.get("root", ""), query.get("path", ""), query.get("dl") == "1")
+        if get and path == "/api/zip":
+            picked = [v for k, v in urllib.parse.parse_qsl(url.query) if k == "p"]
+            return self.zip_picks(query.get("root", ""), picked)
+        if get and path == "/api/search":
+            return self.search(query.get("root", ""), query.get("q", ""), query.get("audio") == "1")
         if get and path == "/api/activity":
             return self.json(self.app.activity.recent())
         if post and path == "/api/shares":
@@ -757,16 +778,23 @@ class Handler(BaseHTTPRequestHandler):
         if problem:
             return self.send(410 if item else 404, f"this link doesn't work any more ({problem}).".encode())
         path = Path(item["path"])
+
+        def counted():
+            self.app.shares.count(token)
+            self.app.activity.add("download", name=item["name"] + (".zip" if item["dir"] else ""), **self.where())
+
         if item["dir"]:
-            return self.send_zip(token, item, path)
-        return self.send_file(token, item, path)
+            return self.send_zip(item["name"] + ".zip", folder_entries(path), counted)
+        return self.send_file(path, item["name"], counted)
 
     @staticmethod
     def disposition(name):
         plain = re.sub(r'[^A-Za-z0-9._ ()-]', "_", name) or "download"
         return f"attachment; filename=\"{plain}\"; filename*=UTF-8''{urllib.parse.quote(name)}"
 
-    def send_file(self, token, item, path):
+    def send_file(self, path, name, on_start=None, inline_type=None):
+        """Stream a file, with Range support so downloads resume and audio can seek.
+        inline_type: play it in the browser as this type instead of downloading it."""
         size = path.stat().st_size
         start, end, status = 0, size - 1, 200
         m = re.fullmatch(r"bytes=(\d*)-(\d*)", (self.headers.get("Range") or "").strip())
@@ -779,15 +807,18 @@ class Handler(BaseHTTPRequestHandler):
             if start > end or start >= size:
                 return self.send(416, extra={"Content-Range": f"bytes */{size}"})
             status = 206
-        extra = {"Accept-Ranges": "bytes", "Content-Disposition": self.disposition(item["name"])}
+        extra = {"Accept-Ranges": "bytes"}
+        if inline_type:
+            extra["Cache-Control"] = "private, max-age=3600"  # so the waveform fetch reuses the audio's bytes
+        else:
+            extra["Content-Disposition"] = self.disposition(name)
         if status == 206:
             extra["Content-Range"] = f"bytes {start}-{end}/{size}"
-        self.head(status, "application/octet-stream", end - start + 1, extra)
+        self.head(status, inline_type or "application/octet-stream", end - start + 1, extra)
         if self.command == "HEAD":
             return
-        if start == 0:  # a resumed download isn't a new one
-            self.app.shares.count(token)
-            self.app.activity.add("download", name=item["name"], **self.where())
+        if start == 0 and on_start:  # a resumed download isn't a new one
+            on_start()
         with path.open("rb") as f:
             f.seek(start)
             left = end - start + 1
@@ -798,22 +829,20 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 left -= len(chunk)
 
-    def send_zip(self, token, item, path):
-        extra = {"Content-Disposition": self.disposition(item["name"] + ".zip"), "Connection": "close"}
+    def send_zip(self, zip_name, entries, on_start=None):
+        """Stream a .zip built on the fly from (file, name inside the zip) pairs."""
         self.close_connection = True
-        self.head(200, "application/zip", None, extra)
+        self.head(200, "application/zip", None, {"Content-Disposition": self.disposition(zip_name), "Connection": "close"})
         if self.command == "HEAD":
             return
-        self.app.shares.count(token)
-        self.app.activity.add("download", name=item["name"] + ".zip", **self.where())
+        if on_start:
+            on_start()
         with zipfile.ZipFile(ZipStream(self.wfile), "w", zipfile.ZIP_STORED, allowZip64=True) as z:
-            for folder, _, names in os.walk(path):
-                for name in names:
-                    full = Path(folder) / name
-                    try:
-                        z.write(full, full.relative_to(path.parent).as_posix())
-                    except OSError:
-                        continue  # locked or vanished file: skip it, keep the rest
+            for full, arcname in entries:
+                try:
+                    z.write(full, arcname)
+                except OSError:
+                    continue  # locked or vanished file: skip it, keep the rest
 
     # -- owner
 
@@ -843,6 +872,68 @@ class Handler(BaseHTTPRequestHandler):
         entries.sort(key=lambda e: (not e["dir"], e["name"].lower()))
         here = target.relative_to(base).as_posix()
         self.json({"roots": list(roots), "root": root, "path": "" if here == "." else here, "entries": entries})
+
+    def raw(self, root, rel, download):
+        """The owner's own copy of a file: played in the page, or saved to this device."""
+        try:
+            _, path = self.app.resolve(root, rel)
+        except PermissionError as e:
+            return self.json({"error": str(e)}, 403)
+        if not path.is_file():
+            return self.json({"error": "file not found"}, 404)
+        if download:
+            log = lambda: self.app.activity.add("fetched", name=path.name, **self.where())
+            return self.send_file(path, path.name, log)
+        return self.send_file(path, path.name, inline_type=AUDIO_TYPES.get(path.suffix.lower()) or "application/octet-stream")
+
+    def zip_picks(self, root, rels):
+        """Several picked files as one .zip, flat, with clashing names numbered."""
+        entries, used = [], set()
+        for rel in rels[:500]:
+            try:
+                _, path = self.app.resolve(root, rel)
+            except PermissionError:
+                continue
+            if not path.is_file():
+                continue
+            name, n = path.name, 2
+            while name.lower() in used:
+                name = f"{path.stem} ({n}){path.suffix}"
+                n += 1
+            used.add(name.lower())
+            entries.append((path, name))
+        if not entries:
+            return self.json({"error": "nothing to zip"}, 404)
+        log = lambda: self.app.activity.add("fetched", name=f"{len(entries)} files as .zip", **self.where())
+        self.send_zip(f"picks-{time.strftime('%Y%m%d-%H%M')}.zip", entries, log)
+
+    def search(self, root, q, audio_only):
+        """Find files by name anywhere under a shared folder. Stops at 300 hits or 4 seconds."""
+        words = q.lower().split()
+        if not words:
+            return self.json({"results": []})
+        try:
+            base, _ = self.app.resolve(root, "")
+        except PermissionError as e:
+            return self.json({"error": str(e)}, 403)
+        results, deadline, done = [], time.time() + 4, True
+        for folder, dirs, names in os.walk(base):
+            dirs.sort(key=str.lower)
+            for name in sorted(names, key=str.lower):
+                low = name.lower()
+                if audio_only and Path(low).suffix not in AUDIO_TYPES:
+                    continue
+                if all(w in low for w in words):
+                    full = Path(folder) / name
+                    try:
+                        size = full.stat().st_size
+                    except OSError:
+                        continue
+                    results.append({"name": name, "size": size, "path": full.relative_to(base).as_posix()})
+            if len(results) >= 300 or time.time() > deadline:
+                done = False
+                break
+        self.json({"root": root, "results": results[:300], "complete": done})
 
     def create_share(self, who):
         data = self.body()

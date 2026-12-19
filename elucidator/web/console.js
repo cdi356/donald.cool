@@ -141,9 +141,13 @@ async function showStorage() {
     fill("storage", out);
 }
 
-// ---------- 420 files
+// ---------- 420 files, with the sample player
 
-const files = { root: null, path: "", sharing: null };
+const files = { root: null, path: "", sharing: null, query: "", results: null };
+const AUDIO = /\.(wav|mp3|flac|ogg|opus|m4a|aac|aif|aiff)$/i;
+const isAudio = (name) => AUDIO.test(name);
+const join = (...parts) => parts.filter(Boolean).join("/");
+const rawUrl = (root, path, dl) => "/api/raw?" + new URLSearchParams({ root, path, ...(dl ? { dl: "1" } : {}) });
 
 const EXPIRY = [["1 hour", 1], ["1 day", 24], ["3 days", 72], ["1 week", 168], ["30 days", 720], ["never", 0]];
 const LIMIT = [["no limit", 0], ["1 download", 1], ["3 downloads", 3], ["10 downloads", 10]];
@@ -152,7 +156,15 @@ function options(list, chosen) {
     return list.map(([label, value]) => el("option", { value, selected: value === chosen }, label));
 }
 
-function sharePanel(entry) {
+// Save a file (or a zip) to this device without leaving the page.
+function save(url) {
+    const a = el("a", { href: url, download: "" });
+    document.body.append(a);
+    a.click();
+    a.remove();
+}
+
+function sharePanel(entry, path) {
     const hours = el("select", {}, options(EXPIRY, 72));
     const limit = el("select", {}, options(LIMIT, 0));
     const note = el("input", { maxlength: 200, placeholder: "optional" });
@@ -160,8 +172,7 @@ function sharePanel(entry) {
     const make = async () => {
         try {
             const link = await api("/api/shares", {
-                root: files.root, path: [files.path, entry.name].filter(Boolean).join("/"),
-                hours: Number(hours.value), max: Number(limit.value), note: note.value,
+                root: files.root, path, hours: Number(hours.value), max: Number(limit.value), note: note.value,
             });
             result.replaceChildren(
                 el("p", { class: "gap green" }, "link ready:"),
@@ -174,45 +185,269 @@ function sharePanel(entry) {
     return el("div", { class: "panel" },
         el("p", { class: "row" }, el("span", { class: "yellow" }, "share"), el("span", { class: "grow" }, entry.name),
             el("span", {}, entry.dir ? "folder → .zip" : bytes(entry.size))),
+        entry.dir ? null : el("button", { class: "btn", onclick: () => save(rawUrl(files.root, path, true)) }, "save to this device"),
+        el("p", { class: "dim" }, "or send someone a link:"),
         el("label", { class: "field" }, el("span", {}, "expires"), hours),
         el("label", { class: "field" }, el("span", {}, "limit"), limit),
         el("label", { class: "field" }, el("span", {}, "note"), note),
         el("button", { class: "btn", onclick: make }, "make link"),
-        el("button", { class: "btn alt", onclick: () => { files.sharing = null; showFiles(); } }, "close"),
+        el("button", { class: "btn alt", onclick: () => { files.sharing = null; drawFiles(); } }, "close"),
         result,
     );
 }
 
+// ---- picks: samples you mark on the way, downloaded together as one zip
+
+const picks = new Map(JSON.parse(localStorage.getItem("elu-picks") || "[]"));
+const pickKey = (root, path) => root + "\n" + path;
+
+function togglePick(root, path, name) {
+    const key = pickKey(root, path);
+    if (picks.has(key)) picks.delete(key);
+    else picks.set(key, name);
+    localStorage.setItem("elu-picks", JSON.stringify([...picks]));
+    drawPlayer();
+    drawFiles();
+}
+
+function downloadPicks() {
+    const byRoot = new Map();
+    for (const key of picks.keys()) {
+        const [root, path] = key.split("\n");
+        if (!byRoot.has(root)) byRoot.set(root, []);
+        byRoot.get(root).push(path);
+    }
+    for (const [root, paths] of byRoot) {
+        const q = new URLSearchParams({ root });
+        for (const p of paths) q.append("p", p);
+        save("/api/zip?" + q);
+    }
+    notice.textContent = `zipping ${picks.size} file${picks.size === 1 ? "" : "s"}…`;
+}
+
+// ---- the player
+
+const audio = new Audio();
+audio.preload = "auto";
+const player = {
+    queue: [], index: -1, // audio files in the folder or search results being played
+    auto: localStorage.getItem("elu-auto") !== "off", // play the next one when you move with the arrow keys
+    loop: false,
+    peaks: new Map(), // waveform per file, worked out in the browser
+};
+const WAVE = 38;
+
+function nowPlaying() {
+    return player.queue[player.index];
+}
+
+function play(queue, index, start = true) {
+    player.queue = queue;
+    player.index = index;
+    const item = nowPlaying();
+    audio.src = rawUrl(item.root, item.path);
+    audio.loop = player.loop;
+    if (start) audio.play().catch(() => {});
+    drawPlayer();
+    drawFiles();
+    loadPeaks(item);
+}
+
+function step(by) {
+    if (!player.queue.length) return;
+    const next = player.index + by;
+    if (next < 0 || next >= player.queue.length) return;
+    play(player.queue, next, player.auto || !audio.paused);
+    document.querySelector(".file.playing")?.scrollIntoView({ block: "nearest" });
+}
+
+// Decode the file in the browser and keep the loudest point of each slice.
+async function loadPeaks(item) {
+    const key = pickKey(item.root, item.path);
+    if (player.peaks.has(key) || item.size > 40 * 1048576) return;
+    player.peaks.set(key, null);
+    try {
+        const buf = await (await fetch(rawUrl(item.root, item.path))).arrayBuffer();
+        const ctx = new (window.AudioContext || window.webkitAudioContext)();
+        const decoded = await ctx.decodeAudioData(buf);
+        ctx.close();
+        const data = decoded.getChannelData(0);
+        const peaks = [];
+        for (let i = 0; i < WAVE; i++) {
+            let top = 0;
+            const end = Math.floor((i + 1) * data.length / WAVE);
+            for (let j = Math.floor(i * data.length / WAVE); j < end; j++) top = Math.max(top, Math.abs(data[j]));
+            peaks.push(top);
+        }
+        const max = Math.max(...peaks, 0.0001);
+        player.peaks.set(key, peaks.map((p) => p / max));
+    } catch {
+        player.peaks.set(key, false); // the browser can't decode it (AIFF in Chrome, for one)
+    }
+    if (nowPlaying() && pickKey(nowPlaying().root, nowPlaying().path) === key) drawPlayer();
+}
+
+// one-shots read in tenths of a second, longer things in minutes
+function clock(s, long) {
+    if (!isFinite(s)) return "-";
+    if (!long) return s.toFixed(1);
+    return `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+}
+
+function drawWave() {
+    const item = nowPlaying();
+    const wave = document.getElementById("wave");
+    if (!item || !wave) return;
+    const peaks = player.peaks.get(pickKey(item.root, item.path));
+    const done = audio.duration ? Math.floor(audio.currentTime / audio.duration * WAVE) : 0;
+    const chars = peaks ? peaks.map((p) => SPARK[Math.min(7, Math.round(p * 7))]) : Array(WAVE).fill(peaks === false ? "─" : "·");
+    wave.replaceChildren(el("span", { class: "yellow" }, chars.slice(0, done).join("")), el("span", { class: "cyan" }, chars.slice(done).join("")));
+    const long = audio.duration >= 60;
+    document.getElementById("ptime").textContent = `${clock(audio.currentTime, long)}/${clock(audio.duration, long)}${long ? "" : "s"}`;
+}
+
+function drawPlayer() {
+    const box = document.getElementById("player");
+    const item = nowPlaying();
+    box.hidden = !item && !picks.size;
+    const parts = [];
+    if (item) {
+        const picked = picks.has(pickKey(item.root, item.path));
+        parts.push(
+            el("p", { class: "row" }, el("span", { class: "green" }, audio.paused ? "❚❚" : "▶"),
+                el("span", { class: "grow", title: item.path }, item.name), el("span", { id: "ptime", class: "dim" })),
+            el("p", {
+                id: "wave", class: "wave", title: "tap to jump",
+                onclick: (e) => {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    if (audio.duration) audio.currentTime = (e.clientX - r.left) / r.width * audio.duration;
+                    if (audio.paused) audio.play().catch(() => {});
+                },
+            }),
+            el("p", { class: "controls" },
+                el("button", { class: "link", onclick: () => step(-1), "aria-label": "previous" }, "◄◄"),
+                el("button", { class: "link", onclick: () => (audio.paused ? audio.play() : audio.pause()) }, audio.paused ? "play" : "stop"),
+                el("button", { class: "link", onclick: () => step(1), "aria-label": "next" }, "►►"),
+                el("button", { class: "link" + (player.loop ? " on" : ""), onclick: () => { player.loop = audio.loop = !player.loop; drawPlayer(); } }, "loop"),
+                el("button", {
+                    class: "link" + (player.auto ? " on" : ""), title: "play as you move with ↑ ↓",
+                    onclick: () => { player.auto = !player.auto; localStorage.setItem("elu-auto", player.auto ? "on" : "off"); drawPlayer(); },
+                }, "auto"),
+                el("button", { class: "link" + (picked ? " on" : ""), onclick: () => togglePick(item.root, item.path, item.name) }, picked ? "picked" : "pick"),
+                el("button", { class: "link", onclick: () => save(rawUrl(item.root, item.path, true)) }, "save")),
+        );
+    }
+    if (picks.size) {
+        parts.push(el("p", { class: "row" },
+            el("span", { class: "magenta grow" }, `${picks.size} picked`),
+            el("button", { class: "link", onclick: downloadPicks }, "get .zip"),
+            el("button", { class: "link", onclick: () => { if (confirm("clear your picks?")) { picks.clear(); localStorage.removeItem("elu-picks"); drawPlayer(); drawFiles(); } } }, "clear")));
+    }
+    box.replaceChildren(...parts);
+    drawWave();
+}
+
+for (const event of ["play", "pause", "loadedmetadata"]) audio.addEventListener(event, drawPlayer);
+audio.addEventListener("timeupdate", drawWave);
+audio.addEventListener("error", () => { if (audio.src) notice.textContent = "this browser can't play that file. try save."; });
+
+// space plays and stops; ↑ ↓ (or j k) move through the samples; p picks
+document.addEventListener("keydown", (e) => {
+    if (!nowPlaying() || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+    const k = e.key;
+    if (k === " ") audio.paused ? audio.play() : audio.pause();
+    else if (k === "ArrowDown" || k === "j") step(1);
+    else if (k === "ArrowUp" || k === "k") step(-1);
+    else if (k === "ArrowRight") audio.currentTime = Math.min(audio.duration || 0, audio.currentTime + 2);
+    else if (k === "ArrowLeft") audio.currentTime = Math.max(0, audio.currentTime - 2);
+    else if (k === "p") { const it = nowPlaying(); togglePick(it.root, it.path, it.name); }
+    else return;
+    e.preventDefault();
+});
+
+// ---- the file list
+
+let listing = null; // the last folder the PC sent
+
 async function showFiles() {
     const q = new URLSearchParams({ root: files.root || "", path: files.path });
-    const d = await api("/api/files?" + q);
+    listing = await api("/api/files?" + q);
+    if (listing.root) { files.root = listing.root; files.path = listing.path; }
+    drawFiles();
+}
+
+async function runSearch(text) {
+    files.query = text.trim();
+    if (!files.query) { files.results = null; return drawFiles(); }
+    notice.textContent = "searching…";
+    const d = await api("/api/search?" + new URLSearchParams({ root: files.root, q: files.query }));
+    files.results = d.results;
+    notice.textContent = d.complete ? `${d.results.length} found.` : `showing the first ${d.results.length}. be more specific for the rest.`;
+    drawFiles();
+}
+
+function fileRow(entry, path, queue) {
+    const audioIndex = queue.findIndex((q) => q.path === path);
+    const current = nowPlaying();
+    const playing = current && current.root === files.root && current.path === path;
+    const picked = picks.has(pickKey(files.root, path));
+    const share = () => { files.sharing = files.sharing === path ? null : path; drawFiles(); };
+    const open = entry.dir ? () => { files.path = path; files.sharing = null; files.results = null; files.query = ""; showFiles().catch(fail); }
+        : audioIndex >= 0 ? () => play(queue, audioIndex) : share;
+    const label = entry.dir ? entry.name + "/" : (playing ? "▶ " : "") + entry.name;
+    const nodes = [el("p", { class: "file" + (playing ? " playing" : "") },
+        el("button", { class: "link name " + (entry.dir ? "yellow" : playing ? "green" : ""), onclick: open, title: path }, label),
+        el("span", { class: "size" }, entry.dir ? "" : bytes(entry.size)),
+        entry.dir ? null : el("button", {
+            class: "link pick" + (picked ? " on" : ""), onclick: () => togglePick(files.root, path, entry.name),
+            "aria-label": (picked ? "unpick " : "pick ") + entry.name,
+        }, picked ? "●" : "+"),
+        el("button", { class: "link", onclick: share, "aria-label": "share or save " + entry.name }, "link"))];
+    if (files.results) nodes.push(el("p", { class: "dim crumb" }, path.split("/").slice(0, -1).join("/") || "."));
+    if (files.sharing === path) nodes.push(sharePanel(entry, path));
+    return nodes;
+}
+
+function drawFiles() {
+    const d = listing;
+    if (!d) return;
     if (!d.roots.length) {
         return fill("files", el("p", { class: "wrap" }, "no shared folders yet. on the PC, add one under \"roots\" in elucidator/config.json."));
     }
-    files.root = d.root;
-    files.path = d.path;
-    const go = (root, path) => () => { files.root = root; files.path = path; files.sharing = null; showFiles().catch(fail); };
-
+    const go = (root, path) => () => {
+        Object.assign(files, { root, path, sharing: null, results: null, query: "" });
+        showFiles().catch(fail);
+    };
     const tabs = d.roots.length < 2 ? null : el("div", { class: "tabs" }, d.roots.map((r) =>
         el("button", { "aria-pressed": String(r === d.root), onclick: go(r, "") }, r)));
 
+    const search = el("input", { class: "big", type: "search", placeholder: `search ${d.root}…`, value: files.query, enterkeyhint: "search" });
+    const searchForm = el("form", { class: "searchbar", onsubmit: (e) => { e.preventDefault(); runSearch(search.value).catch(fail); } }, search);
+
     const parts = d.path ? d.path.split("/") : [];
-    const crumbs = el("p", { class: "wrap" },
-        el("button", { class: "link", onclick: go(d.root, "") }, d.root),
-        parts.map((p, i) => ["/", el("button", { class: "link", onclick: go(d.root, parts.slice(0, i + 1).join("/")) }, p)]));
+    const crumbs = files.results
+        ? el("p", {}, el("button", { class: "link", onclick: () => { files.results = null; files.query = ""; drawFiles(); } }, "◄ back to " + (d.path || d.root)))
+        : el("p", { class: "wrap" },
+            el("button", { class: "link", onclick: go(d.root, "") }, d.root),
+            parts.map((p, i) => ["/", el("button", { class: "link", onclick: go(d.root, parts.slice(0, i + 1).join("/")) }, p)]));
+
+    // what the player moves through: the audio files on screen, top to bottom
+    const shown = files.results
+        ? files.results.map((r) => ({ entry: { name: r.name, size: r.size, dir: false }, path: r.path }))
+        : d.entries.map((e) => ({ entry: e, path: join(d.path, e.name) }));
+    const queue = shown.filter((s) => !s.entry.dir && isAudio(s.entry.name))
+        .map((s) => ({ root: d.root, path: s.path, name: s.entry.name, size: s.entry.size }));
 
     const list = [];
-    if (parts.length) list.push(el("p", { class: "file" }, el("button", { class: "link name", onclick: go(d.root, parts.slice(0, -1).join("/")) }, "../")));
-    for (const e of d.entries) {
-        const open = e.dir ? go(d.root, [d.path, e.name].filter(Boolean).join("/")) : () => { files.sharing = e.name; showFiles().catch(fail); };
-        list.push(el("p", { class: "file" },
-            el("button", { class: "link name " + (e.dir ? "yellow" : ""), onclick: open, title: e.name }, e.name + (e.dir ? "/" : "")),
-            el("span", { class: "size" }, e.dir ? "" : bytes(e.size)),
-            el("button", { class: "link", onclick: () => { files.sharing = e.name; showFiles().catch(fail); }, "aria-label": "share " + e.name }, "link")));
-        if (files.sharing === e.name) list.push(sharePanel(e));
+    if (!files.results && parts.length) {
+        list.push(el("p", { class: "file" }, el("button", { class: "link name", onclick: go(d.root, parts.slice(0, -1).join("/")) }, "../")));
     }
-    if (!d.entries.length) list.push(el("p", { class: "dim" }, "empty folder. drop files here on the PC."));
-    fill("files", tabs, crumbs, el("p", { class: "gap" }), list);
+    for (const s of shown) list.push(...fileRow(s.entry, s.path, queue));
+    if (!shown.length) list.push(el("p", { class: "dim" }, files.results ? "nothing matches." : "empty folder. drop files here on the PC."));
+    const hint = queue.length ? el("p", { class: "dim hint" }, "tap a sound to hear it. + picks it. ↑↓ space on a keyboard.") : null;
+    fill("files", tabs, searchForm, crumbs, hint, el("p", { class: "entry" }), list);
+    if (files.query && document.activeElement === document.body) search.blur();
 }
 
 // ---------- 430 links

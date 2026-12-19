@@ -66,6 +66,18 @@ main p { margin: 0; }
 .file .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
 .file .size { color: #fff; }
 
+/* sample player: sticks above the notice line, keeps playing across pages */
+#player { position: sticky; bottom: 3.4em; margin-top: auto; background: #000; border-top: 2px solid #00f; padding: .3em 0; }
+#player:not([hidden]) + #notice { margin-top: 0; }
+.wave { cursor: pointer; letter-spacing: 0; white-space: nowrap; overflow: hidden; user-select: none; }
+.controls { display: flex; flex-wrap: wrap; gap: 0 1.2ch; }
+button.link.on, .pick.on { color: #f0f; }
+.file.playing { background: #002; }
+.crumb { font-size: .8em; margin: -.2em 0 .2em 2ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.searchbar { display: flex; margin: .2em 0 .5em; }
+.searchbar input { flex: 1; }
+.hint { font-size: .8em; }
+
 /* notice and the four colour keys stay at the bottom */
 #notice { position: sticky; bottom: 2.05em; margin-top: auto; min-height: 1.35em; color: #ff0; }
 #notice:not(:empty) { background: #000; }

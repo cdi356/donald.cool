@@ -37,6 +37,8 @@ if (-not (Test-Path config.json)) {
     if (-not $share) { $share = $default }
     New-Item -ItemType Directory -Force -Path $share | Out-Null
     $roots = [ordered]@{ share = $share }
+    $samples = Read-Host "Your samples folder, to browse and preview from anywhere (blank to skip)"
+    if ($samples) { $roots.samples = $samples.Trim('"') }
     if ((Read-Host "Also let the console browse your Downloads folder? (y/N)") -eq "y") {
         $roots.downloads = Join-Path $env:USERPROFILE "Downloads"
     }

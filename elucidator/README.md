@@ -6,7 +6,7 @@ A password-locked console for Elucidator (the home PC), served at **pc.donald.co
 |------|------|
 | 400 system | OS, CPU, RAM, GPU (NVIDIA), network, disk activity, last 6 minutes as sparklines |
 | 410 storage | every drive: space used and free, label, and Windows' health verdict for each physical disk |
-| 420 files | browse the shared folders and make a share link for any file or folder |
+| 420 files | browse the shared folders, preview audio, save files to this device, make share links |
 | 430 links | every share link: downloads, time left, copy, delete |
 | 440 activity | logins, wrong passwords, downloads and links made, with IP and country |
 | 450 processes | busiest and biggest programs |
@@ -19,6 +19,21 @@ Downloads can be resumed.
 **donald.cool** itself stays on GitHub Pages. Its front page asks `pc.donald.cool/api/pulse` whether
 the PC is on, and shows uptime, CPU and memory. That's the only thing the console shares without the password.
 Turn it off with `"public_pulse": false` in config.json.
+
+## Sample previewer (page 420)
+
+Add your samples folder as a root (setup.ps1 asks for it, or add `"samples": "D:/Samples"` under `"roots"`).
+Then from any browser:
+
+- **Tap a sound** to hear it. The player sits at the bottom and keeps going while you switch pages.
+  The waveform is drawn in teletext blocks; tap it to jump.
+- **Keyboard:** ↑ ↓ (or j k) next/previous sound, space play/stop, ← → skip 2 seconds, p pick.
+  With **auto** on, moving plays the next sound right away, like a sampler browser.
+- **loop** repeats the current sound.
+- **+ / pick** marks sounds as you go. Picks are remembered in that browser. **get .zip** downloads
+  them all as one zip, flat, named like `picks-20261219-0130.zip`. **save** downloads only the current sound.
+- **Search** looks for file names anywhere under the folder: `kick 808` finds names with both words.
+- Plays WAV, MP3, FLAC, OGG and M4A everywhere. AIFF only plays in Safari, but **save** and picks still work.
 
 ## How it fits together
 
@@ -64,6 +79,8 @@ Steps 1–3 work either way.
 - **Share a file from the PC:** right-click it → Send to → donald.cool link. The link is copied.
   Or: `py console.py share "D:\clips\thing.mp4" --hours 24 --max 3 --copy`
 - **Share from your phone:** log in, page 420, tap **link** next to a file.
+- **Get a file onto the laptop:** page 420, **link** → **save to this device**, or pick several and **get .zip**.
+- **Add your samples folder later:** add `"samples": "D:/Samples"` under `"roots"` in `config.json`.
 - **Change the password:** `py console.py password` (signs every browser out).
 - **Lost your phone:** page 490 → log out every browser, or `py console.py logout-all`.
 - **Add a shared folder:** add it under `"roots"` in `config.json`. The console picks up the change without a restart.
