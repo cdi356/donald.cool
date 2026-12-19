@@ -4,7 +4,9 @@ const pages = {
     101: "about.html",
     102: "message.html",
     200: "music.html",
-    300: "quote.html"
+    300: "quote.html",
+    400: "https://pc.donald.cool",
+    500: "https://play.donald.cool"
 };
 
 const input = document.getElementById("page");

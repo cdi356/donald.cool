@@ -1,0 +1,4 @@
+# GitHub Pages: keep the PC's console code and docs off the public site.
+exclude:
+  - elucidator
+  - .idea

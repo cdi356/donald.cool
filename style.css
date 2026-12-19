@@ -24,6 +24,10 @@ a:hover, a:focus-visible { background: #0ff; color: #000; outline: none; }
 
 .logo { display: block; width: 100%; margin: 1.35em 0; fill: #ff0; background: #00f; }
 h2 { background: #00f; color: #ff0; font-size: 1.6em; padding: .1em .5ch; margin: .8em 0; }
+h2:has(small) { display: flex; justify-content: space-between; }
+h2 small { font-size: .55em; align-self: center; }
+.red { color: #f44; }
+.dim { color: #555; }
 .index a { display: flex; gap: 1ch; }
 .index a::after { content: attr(data-page); order: 3; color: #fff; }
 .index a:hover::after, .index a:focus-visible::after { color: #000; }
@@ -32,7 +36,32 @@ h2 { background: #00f; color: #ff0; font-size: 1.6em; padding: .1em .5ch; margin
 .index a:hover i, .index a:focus-visible i { color: #000; }
 main p { margin-bottom: 1.35em; }
 .green { color: #0f0; }
+.embed { display: block; width: 100%; height: 152px; border: 0; border-radius: 12px; margin: .6em 0 1em; background: #111; }
 .yellow { color: #ff0; }
+
+/* the live board on the front page */
+.logo { margin: 1em 0 .6em; }
+.board-head { margin-bottom: .2em; }
+.board-sub { font-size: .8em; margin-bottom: .8em; }
+.blink { animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .blink { animation: none; } }
+.headlines { margin-bottom: 1em; }
+.headlines li { display: flex; gap: 1ch; }
+.headlines li::before { content: "■"; color: #f44; }
+.headlines li:nth-child(2)::before { color: #0f0; }
+.headlines li:nth-child(3)::before { color: #ff0; }
+.headlines li:nth-child(4)::before { color: #0ff; }
+.board p { margin: 0; }
+.board .row { display: flex; gap: 1ch; white-space: nowrap; }
+.board .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.board .k { color: #ff0; width: 4ch; flex: none; }
+.board .gap { margin-top: .7em; }
+.bar, .spark { letter-spacing: 0; }
+.spark { color: #0ff; }
+.board.off { opacity: .35; }
+.white { color: #fff; } .cyan { color: #0ff; } .magenta { color: #f0f; }
+h2.section { background: #0ff; color: #000; font-size: 1.1em; margin-top: 1.6em; }
 
 /* notice and buttons stay at the bottom of the screen */
 #notice { position: sticky; bottom: 2.05em; margin-top: auto; min-height: 1.35em; color: #ff0; }

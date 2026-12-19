@@ -1,0 +1,106 @@
+/* teletext, same as donald.cool's style.css, plus what the console needs */
+* { box-sizing: border-box; }
+html { background: #000; }
+body {
+  margin: 0 auto; padding: 16px 0 0;
+  display: flex; flex-direction: column; min-height: 100vh; min-height: 100dvh;
+  width: 40ch; max-width: 100%;
+  background: #000; color: #fff;
+  font: min(3.9vw, 22px)/1.35 ui-monospace, Menlo, Consolas, "Courier New", monospace;
+}
+p, ul, h1, h2 { margin: 0; padding: 0; font-size: 1em; font-weight: normal; }
+ul { list-style: none; }
+a, button.link { color: #0ff; text-decoration: none; }
+a:hover, a:focus-visible, button.link:hover, button.link:focus-visible { background: #0ff; color: #000; outline: none; }
+button, select, input { font: inherit; border-radius: 0; }
+button.link { background: none; border: 0; padding: 0; cursor: pointer; }
+
+.status { display: flex; justify-content: space-between; }
+.status a { color: #ff0; }
+.status a:hover, .status a:focus-visible { background: #ff0; color: #000; }
+#page {
+  width: 3ch; padding: 0; border: 0;
+  background: transparent; color: #0f0; -webkit-appearance: none; appearance: none;
+}
+#page:focus { outline: none; background: #0f0; color: #000; }
+
+.logo { display: block; width: 100%; margin: 1.35em 0; image-rendering: pixelated; }
+h2 { display: flex; justify-content: space-between; background: #00f; color: #ff0; font-size: 1.6em; padding: .1em .5ch; margin: .8em 0; }
+h2 small { font-size: .55em; align-self: center; color: #fff; }
+.index a { display: flex; gap: 1ch; }
+.index a::after { content: attr(data-page); order: 3; color: #fff; }
+.index a:hover::after, .index a:focus-visible::after { color: #000; }
+.index i { order: 2; flex: 1; overflow: hidden; white-space: nowrap; color: #00f; font-style: normal; }
+.index i::before { content: "........................................"; }
+.index a:hover i, .index a:focus-visible i { color: #000; }
+
+main p { margin: 0; }
+.gap { margin-top: 1.35em; }
+.entry { margin-top: .5em; }
+.white { color: #fff; } .green { color: #0f0; } .yellow { color: #ff0; } .red { color: #f44; } .cyan { color: #0ff; }
+.magenta { color: #f0f; } .blue { color: #44f; } .dim { color: #555; }
+.k { color: #ff0; display: inline-block; width: 5ch; }
+.row { display: flex; gap: 1ch; white-space: nowrap; }
+.row .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.bar { letter-spacing: 0; }
+.spark { color: #0ff; letter-spacing: 0; }
+.wrap { white-space: normal; overflow-wrap: anywhere; }
+
+/* forms */
+.field { display: flex; gap: 1ch; margin: .2em 0; }
+.field > span { width: 8ch; color: #ff0; }
+.field input, .field select, input.big {
+  flex: 1; min-width: 0; background: #000; color: #0f0; border: 0; border-bottom: 2px solid #00f; padding: .1em .3ch;
+}
+.field select { -webkit-appearance: none; appearance: none; cursor: pointer; }
+.field input:focus, .field select:focus, input.big:focus { outline: none; border-color: #0f0; }
+.btn { display: inline-block; background: #0f0; color: #000; border: 0; padding: .15em 1ch; margin: .4em 1ch .4em 0; cursor: pointer; }
+.btn.alt { background: #00f; color: #ff0; }
+.btn.red { background: #f44; color: #000; }
+.btn:hover, .btn:focus-visible { background: #fff; color: #000; outline: none; }
+.panel { border-left: 1ch solid #00f; padding-left: 1ch; margin: .6em 0; }
+.tabs { display: flex; flex-wrap: wrap; gap: 1ch; margin-bottom: .4em; }
+.tabs button { background: #000; color: #0ff; border: 0; padding: 0 .5ch; cursor: pointer; }
+.tabs button[aria-pressed="true"] { background: #0ff; color: #000; }
+.file { display: flex; gap: 1ch; white-space: nowrap; }
+.file .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+.file .size { color: #fff; }
+
+/* sample player: sticks above the notice line, keeps playing across pages */
+#player { position: sticky; bottom: 3.4em; margin-top: auto; background: #000; border-top: 2px solid #00f; padding: .3em 0; }
+#player:not([hidden]) + #notice { margin-top: 0; }
+.wave { cursor: pointer; letter-spacing: 0; white-space: nowrap; overflow: hidden; user-select: none; }
+.controls { display: flex; flex-wrap: wrap; gap: 0 1.2ch; }
+button.link.on, .pick.on { color: #f0f; }
+.file.playing { background: #002; }
+.crumb { font-size: .8em; margin: -.2em 0 .2em 2ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.searchbar { display: flex; margin: .2em 0 .5em; }
+.searchbar input { flex: 1; }
+.hint { font-size: .8em; }
+
+/* notice and the four colour keys stay at the bottom */
+#notice { position: sticky; bottom: 2.05em; margin-top: auto; min-height: 1.35em; color: #ff0; }
+#notice:not(:empty) { background: #000; }
+.keys { position: sticky; bottom: 0; background: #000; padding-bottom: env(safe-area-inset-bottom); display: grid; grid-template-columns: repeat(4, 1fr); }
+.keys a { color: #000; text-align: center; padding: .35em 0; }
+.keys a:nth-child(1) { background: #f44; }
+.keys a:nth-child(2) { background: #0f0; }
+.keys a:nth-child(3) { background: #ff0; }
+.keys a:nth-child(4) { background: #0ff; }
+.keys a:hover, .keys a:focus-visible { background: #fff; }
+[hidden] { display: none !important; }
+
+/* the sim's invite-code page: big enough to read and hit in a VR headset */
+.join input.code { text-transform: uppercase; display: block; width: 100%; font-size: 1.6em; padding: .3em .5ch; color: #0f0; letter-spacing: .05em; }
+.join .big-btn { font-size: 1.4em; padding: .3em 2ch; margin-top: .6em; }
+.invite-code { text-transform: uppercase; font-size: 2em; letter-spacing: .3em; color: #0f0; letter-spacing: .05em; margin: .2em 0; }
+
+.blink { animation: blink 1s steps(1) infinite; }
+@keyframes blink { 50% { visibility: hidden; } }
+@media (prefers-reduced-motion: reduce) { .blink { animation: none; } }
+
+/* share page tracks */
+.track .play { width: 2ch; text-align: left; }
+.track.playing { background: #002; }
+.track.playing .name { color: #0f0; }
+.seek { cursor: pointer; letter-spacing: 0; white-space: nowrap; overflow: hidden; margin: 0 0 .3em 3ch; user-select: none; }

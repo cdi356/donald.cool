@@ -1,0 +1,15 @@
+{
+  "name": "ELUCIDATOR",
+  "host": "127.0.0.1",
+  "port": 8470,
+  "public_url": "https://pc.donald.cool",
+  "pulse_origins": ["https://donald.cool", "https://www.donald.cool"],
+  "public_pulse": true,
+  "public_detail": true,
+  "roots": {
+    "share": "C:/Users/YOU/Share"
+  },
+  "session_days": 30,
+  "password_hash": "",
+  "secret": ""
+}
