@@ -59,7 +59,21 @@ Capitals don't matter. Ten wrong codes from one address locks that address out f
 60 wrong codes from everyone together pauses code entry for 15 minutes.
 
 - Invites last 3 hours to a week; **end now** locks that friend out straight away.
-- To get into VR yourself, make yourself an invite like anyone else.
+
+### You, in VR: Quest or Rift S
+
+You don't need an invite. Page 460 → **play in VR** opens the game signed in as you (it's
+`pc.donald.cool/play-pass?vr=1`). The code page on play.donald.cool has the same link.
+
+- **Quest:** in the Quest browser, log in to pc.donald.cool once, then tap **play in VR** on page 460, or
+  just go to play.donald.cool: logged-in Quests go straight to the game instead of the laptop console.
+- **Rift S** (or any Quest on Link): it plugs into a Windows PC, so the game runs in **Chrome or Edge** on that PC.
+  1. Open the **Oculus app** (Meta Quest Link app) with the headset connected.
+  2. In it: **Settings → General → OpenXR Runtime → Set Oculus as active**. Without this the browser can't see the headset.
+  3. On that PC, log in to pc.donald.cool in Chrome or Edge, page 460 → **play in VR**, then **Enter VR**.
+  Firefox has no VR. If it says "VR not available", check the Oculus app shows the headset connected, then reload.
+  A code update reloads the page but a PC can't jump back into VR on its own: click **Enter VR** again.
+- On the laptop, play.donald.cool on its own still opens the sim console; `play.donald.cool/?vr` opens the game.
 
 **Switching it on and off:** page 460 has the sim's power switch. It shows ON or OFF, who's playing,
 and **switch on**, **switch off** and **restart** buttons. Switching off with people inside asks first.
