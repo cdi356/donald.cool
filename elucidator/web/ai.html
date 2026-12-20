@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+    <meta name="robots" content="noindex">
+    <title>ai.donald.cool</title>
+    <link rel="stylesheet" href="/static/console.css">
+    <link rel="icon" type="image/png" href="/static/favicon.png">
+</head>
+<body class="ai">
+
+<header class="status">
+    <label>P<input id="page" value="500" disabled aria-label="Page number"></label>
+    <a href="#" id="title">ai.donald.cool</a>
+    <span id="clock"></span>
+</header>
+
+<main>
+    <section id="chat-page">
+        <h2><span id="chat-title">new chat</span> <small id="state">…</small></h2>
+        <label class="field"><span>model</span><select id="model" aria-label="Model"></select></label>
+        <details id="settings">
+            <summary class="cyan">settings for this chat</summary>
+            <label class="field col"><span>system</span>
+                <textarea id="system" rows="4" placeholder="optional: how the model should act, e.g. answer briefly."></textarea></label>
+            <label class="field"><span>temp</span>
+                <input id="temperature" type="number" min="0" max="2" step="0.1" placeholder="model default"></label>
+        </details>
+        <div id="log" aria-live="polite"></div>
+    </section>
+
+    <section id="chats-page" hidden>
+        <h2>saved chats</h2>
+        <div id="chats"></div>
+    </section>
+
+    <section id="models-page" hidden>
+        <h2>models</h2>
+        <div id="models"></div>
+        <p class="gap yellow">get a model</p>
+        <form id="pull" class="searchbar">
+            <input id="pull-name" class="big" placeholder="hf.co/user/repo:Q4_K_M" autocomplete="off" spellcheck="false" aria-label="Model to download">
+            <button class="btn">get</button>
+        </form>
+        <p id="pull-state" class="hint"></p>
+        <p class="hint dim wrap">an Ollama name (llama3.2) or a Hugging Face GGUF repo (hf.co/user/repo, add :Q4_K_M to pick a size). it downloads on the PC.</p>
+    </section>
+</main>
+
+<form id="composer">
+    <textarea id="prompt" rows="2" placeholder="say something" aria-label="Message"></textarea>
+    <button class="btn" id="send">send</button>
+</form>
+
+<p id="notice" role="status"></p>
+
+<nav class="keys">
+    <a href="https://donald.cool">home</a>
+    <a href="#new" id="key-new">new</a>
+    <a href="#chats" id="key-chats">chats</a>
+    <a href="#models" id="key-models">models</a>
+</nav>
+
+<script src="/static/common.js"></script>
+<script src="/static/ai.js"></script>
+</body>
+</html>

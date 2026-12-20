@@ -12,6 +12,7 @@ A password-locked console for Elucidator (the home PC), served at **pc.donald.co
 | 450 processes | busiest and biggest programs |
 | 460 the sim | open the sim, and make or end invite links for friends |
 | 490 settings | log out, or log out every browser |
+| 500 ai chat | opens ai.donald.cool: chat with the models Ollama runs on this PC (see below) |
 
 **Share links** look like `https://pc.donald.cool/s/Ab3dE...`. Whoever gets one can download that one file
 (or folder, as a .zip) without the password. A link can end after a set time or number of downloads.
@@ -69,11 +70,36 @@ You don't need `host.py` any more: the console runs the sim's server itself and 
 **Setup:** the sim has to sit next to this repo (`C:\the-simulation` beside `C:\donald.cool`), or set
 `"sim_dir"` in config.json. Change the address or port with `play_host` and `play_target`.
 
+## AI chat: ai.donald.cool
+
+A chat page for the models on Elucidator, through [Ollama](https://ollama.com). No API keys and no outside
+AI service: the model runs on the PC. The console checks your login, then passes the chat to Ollama on 127.0.0.1:11434.
+
+- **Getting in:** go to ai.donald.cool, or page 400 → **ai chat**. If you're logged in to pc.donald.cool it
+  lets you straight in; if not, it asks for the console password first. ai.donald.cool only ever shows the chat,
+  never the console's files or stats.
+- **Models (520):** lists what Ollama has, with **×** to delete one. Type a name in **get a model** to download it on
+  the PC, with progress: an Ollama name like `llama3.2`, or a Hugging Face GGUF repo like
+  `hf.co/someone/some-model-abliterated-GGUF:Q4_K_M` (the part after `:` picks the size; Q4_K_M is a good default).
+  Same thing from PowerShell: `ollama pull hf.co/...`.
+- **Chatting (500):** pick a model, type, Enter sends (on a phone, tap **send**). **stop** cuts the reply off,
+  **retry** asks again, **copy** copies a message. Models that think out loud put it under a folded **thinking** line.
+  **settings for this chat** sets a system prompt and temperature.
+- **Saved chats (510):** every chat is saved on the PC in `data\chats\`, so a chat started on the laptop carries on
+  from the phone. **×** deletes one.
+- **Ollama doesn't need to be open.** Ollama normally starts when you log in to Windows; the console starts at boot,
+  so if Ollama isn't running the console starts it (`ollama serve`, log in `data\ollama.log`) and the page waits.
+  If ollama.exe isn't in the usual place, set `"ollama_exe"` in config.json. Change the address with `ai_host`
+  and `ollama_url`.
+
+**Setup:** install Ollama (`winget install -e --id Ollama.Ollama`), get a model, then in Cloudflare add one more public
+hostname to the tunnel: subdomain `ai`, URL `127.0.0.1:8470`, the console's port again.
+
 ## How it fits together
 
 ```
 browser ──https──> Cloudflare ──tunnel──> cloudflared ──> 127.0.0.1:8470  console.py
-                                                    (pc. and play.donald.cool)  │
+                                               (pc., play. and ai.donald.cool)  │
                                                          play, once let in  └──> 127.0.0.1:8480  the sim (serve.py, switched on from page 460)
 ```
 
@@ -126,7 +152,7 @@ Steps 1–3 work either way.
 - **Lost your phone:** page 490 → log out every browser, or `py console.py logout-all`.
 - **Add a shared folder:** add it under `"roots"` in `config.json`. The console picks up the change without a restart.
   Use forward slashes: `"games": "D:/Games"`.
-- **Logs:** `data\console.log`. **Links and history:** `data\shares.json`, `data\activity.jsonl`.
+- **Logs:** `data\console.log`. **Links and history:** `data\shares.json`, `data\activity.jsonl`. **Chats:** `data\chats\`.
 - **Update:** `cd C:\donald.cool; git pull`, then in Task Scheduler end and run "Elucidator Console"
   (or just restart the PC).
 

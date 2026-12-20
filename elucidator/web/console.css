@@ -111,3 +111,30 @@ button.link.on, .pick.on { color: #f0f; }
 .gbar .fill { display: block; height: 100%; background: currentColor; }
 .graph { display: flex; flex: 1; min-width: 0; align-items: flex-end; gap: 1px; height: 1.1em; color: #0ff; overflow: hidden; }
 .graph i { flex: 1 1 0; min-width: 1px; background: currentColor; }
+
+/* ai.donald.cool */
+.ai main { padding-bottom: .5em; }
+.ai details summary { cursor: pointer; margin: .3em 0; }
+.field.col { flex-direction: column; }
+.field.col > span { width: auto; }
+.ai textarea {
+  font: inherit; width: 100%; resize: none; background: #000; color: #0f0;
+  border: 0; border-bottom: 2px solid #00f; border-radius: 0; padding: .1em .3ch;
+}
+.ai textarea:focus { outline: none; border-color: #0f0; }
+.msg { margin-top: 1em; }
+.msg-who { color: #ff0; }
+.msg.theirs .msg-who .grow { color: #0ff; }
+.msg-tools { font-size: .8em; align-self: center; }
+.msg-body p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.mine .msg-body { color: #ff0; }
+.msg-body pre { margin: .3em 0; padding: .3em .5ch; background: #002; color: #0f0; overflow-x: auto; font: inherit; font-size: .85em; }
+.msg-body pre[data-lang]::before { content: attr(data-lang); display: block; color: #555; }
+.thinking { color: #555; font-size: .85em; border-left: 1ch solid #222; padding-left: 1ch; }
+.thinking summary { color: #f0f; }
+.thinking p { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+#composer { position: sticky; bottom: 3.4em; margin-top: auto; display: flex; gap: 1ch; align-items: flex-end; background: #000; border-top: 2px solid #00f; padding-top: .3em; }
+#composer textarea { flex: 1; min-width: 0; max-height: 40vh; }
+#composer .btn { margin: 0; }
+#composer:not([hidden]) + #notice { margin-top: 0; }
+button.link.red { color: #f44; }

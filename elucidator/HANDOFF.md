@@ -1,6 +1,6 @@
 # Handoff: donald.cool + the Elucidator console
 
-Last updated 2026-12-19. Read this first when picking the project back up.
+Last updated 2026-12-20. Read this first when picking the project back up.
 
 ## What this is
 
@@ -9,18 +9,20 @@ Last updated 2026-12-19. Read this first when picking the project back up.
   - The old content lives on its own pages: `music.html` (one Spotify embed of "changed pov" plus links) and `about.html`.
   - `_config.yml` excludes `elucidator/`, so nothing in that folder is published.
 - **Elucidator** is donald's home Windows PC. It runs `elucidator/console.py`: a password-locked console reached at **pc.donald.cool** through a Cloudflare Tunnel.
+- **ai.donald.cool** is a chat page for the models Ollama runs on Elucidator, behind the same password. See "AI chat" in `README.md`.
 - **play.donald.cool** is the sim (a private repo, `cdi356/the-simulation`), locked behind the same console. The sim's code has never been changed from here.
 
 ## How it runs
 
 - `console.py` uses only the Python standard library, plus psutil if it's installed. It listens on 127.0.0.1:8470 and is never exposed directly.
-- A named Cloudflare Tunnel (the cloudflared Windows service) points pc.donald.cool and play.donald.cool at 127.0.0.1:8470.
+- A named Cloudflare Tunnel (the cloudflared Windows service) points pc.donald.cool, play.donald.cool and ai.donald.cool at 127.0.0.1:8470. The console tells them apart by the Host header.
+- ai.donald.cool: `console.py` proxies to Ollama at 127.0.0.1:11434 and streams replies as server-sent events (Cloudflare doesn't buffer those). It starts `ollama serve` itself if Ollama isn't running. A login on pc.donald.cool carries over through `/ai-pass`, a 2-minute signed ticket. Chats are saved in `data/chats/`.
 - `setup.ps1` sets up Windows:
   - the "Elucidator Console" scheduled task (S4U, runs at boot)
   - power settings
   - the Send To shortcut
   - cloudflared
-- Elucidator serves the console from its own clone of this repo, in the Developer folder. **After any merge to main, run `git checkout main` then `git pull` in that folder on the PC**, then reload pc.donald.cool. The homepage updates on its own once Pages deploys.
+- Elucidator serves the console from its own clone of this repo, in the Developer folder. **After any merge to main, run `git checkout main` then `git pull` in that folder on the PC.** Changes in `web/` show up on reload. Changes to `console.py` also need the "Elucidator Console" task ended and run again in Task Scheduler, or a restart. The homepage updates on its own once Pages deploys.
 - `config.json` (made from `config.example.json`) and `data/` live only on the PC and are git-ignored.
 
 ## Console pages
@@ -30,6 +32,7 @@ Last updated 2026-12-19. Read this first when picking the project back up.
 | 400 | Index; system diagnostics: CPU, cores, RAM, NET, GPU (from nvidia-smi), drives and disk health |
 | 420 | Files and the sample/audio previewer: browse, play, waveform, share |
 | 460 | The sim: start/stop, invites, operator monitor |
+| 500 | Link to ai.donald.cool (510 saved chats, 520 models) |
 
 - The keys read **home · system · files · sim**. "home" goes to donald.cool. Page 400 also has a "donald.cool home" entry.
 - **Share links** look like `/s/<token>`. They support Range requests, stream folders as zip, and include **beat packs** (beat share).
@@ -63,13 +66,12 @@ Last updated 2026-12-19. Read this first when picking the project back up.
 
 ## Open items
 
-1. **ai.donald.cool**: a chat page behind the console password, for talking to donald's local **abliterated model**. He doesn't want API keys.
-   - Blocked on one answer: what runs the model on Elucidator? Ollama (API on 127.0.0.1:11434), LM Studio (OpenAI-compatible API on :1234), llama.cpp server, or something else?
-   - Plan:
-     - Add an `ai.donald.cool` route in the tunnel to 127.0.0.1:8470, the same way as play.
-     - Have console.py check the login cookie and proxy (streaming) to the local model API.
-     - Build a teletext-style chat page in `elucidator/web` that can pick among the installed models.
-   - Talking to Claude from that page would need an Anthropic API key, so without keys it's local models only.
+1. **ai.donald.cool** is built, using Ollama, and tested against a stand-in Ollama, not the real one. On Elucidator, donald still needs to:
+   - install Ollama and pull his abliterated model (from the models page, or `ollama pull hf.co/...`)
+   - add the `ai` public hostname in the Cloudflare tunnel
+   - pull main and restart the console task.
+
+   It's local models only: talking to Claude from that page would need an Anthropic API key, which donald doesn't want.
 2. Should friend invites to the sim be removed entirely? donald said "i don't want friends to be able to join it." It's off by default for now; ask him.
 3. Optional hardening, still undecided: a site-wide login limit and TOTP two-factor.
 4. More ideas are in `elucidator/IDEAS.md`. Setup and day-to-day use are in `elucidator/README.md`.
