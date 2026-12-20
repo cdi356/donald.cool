@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+    <meta name="robots" content="noindex">
+    <title>elucidator ai</title>
+    <link rel="stylesheet" href="/__elu/static/console.css">
+    <link rel="icon" type="image/png" href="/__elu/static/favicon.png">
+</head>
+<body class="ai">
+
+<header class="status">
+    <label>P<input id="page" value="470" disabled aria-label="Page number"></label>
+    <a href="https://pc.donald.cool">elucidator</a>
+    <span id="clock"></span>
+</header>
+
+<h2>ai <small id="state">…</small></h2>
+
+<div class="ai-bar">
+    <label class="field"><span>model</span><select id="model" aria-label="Model"></select></label>
+    <label class="field"><span>chat</span><select id="chats" aria-label="Saved chats"></select></label>
+    <p class="controls">
+        <button class="link" id="new" type="button">+ new chat</button>
+        <button class="link" id="del" type="button">delete this chat</button>
+    </p>
+</div>
+
+<main id="log" aria-live="polite"></main>
+
+<form id="ask" class="ask">
+    <textarea id="prompt" rows="2" placeholder="ask elucidator…" aria-label="Message" enterkeyhint="send"></textarea>
+    <button class="btn" id="send">send</button>
+</form>
+
+<p id="notice" role="status"></p>
+
+<nav class="keys">
+    <a href="https://donald.cool">home</a>
+    <a href="#" id="new-key">new chat</a>
+    <a href="https://pc.donald.cool">pc</a>
+    <a href="https://play.donald.cool">play</a>
+</nav>
+
+<script src="/__elu/static/common.js"></script>
+<script src="/__elu/static/ai.js"></script>
+</body>
+</html>

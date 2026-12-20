@@ -6,6 +6,10 @@
   "pulse_origins": ["https://donald.cool", "https://www.donald.cool"],
   "public_pulse": true,
   "public_detail": true,
+  "ai_host": "ai.donald.cool",
+  "ollama_url": "http://127.0.0.1:11434",
+  "ai_model": "",
+  "ai_system": "",
   "roots": {
     "share": "C:/Users/YOU/Share"
   },
