@@ -52,6 +52,8 @@ COOKIE = "elu"
 PLAY_COOKIE = "elu_play"
 PLAY_PASS = "/__elu/pass"  # the one path the console keeps for itself on the game's address
 PBKDF2_ITERS = 600_000
+# standalone headsets' browsers. A Rift S plays in Chrome or Edge on a PC, which looks like any desktop, so it uses /?vr
+HEADSET_UA = re.compile(r"OculusBrowser|Quest|Pico|Wolvic", re.I)
 TOKEN_RE = r"[A-Za-z0-9_-]{8,32}"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # keep pythonw from flashing consoles
 WINDOWS = sys.platform == "win32"
@@ -920,7 +922,7 @@ class Handler(BaseHTTPRequestHandler):
         if host and host == str(self.app.cfg.get("play_host") or "").lower():
             return self.play_gate(path, query)
         if path == "/play-pass" and get:
-            return self.play_pass()
+            return self.play_pass(vr=query.get("vr") == "1")
 
         # anyone
         if path == "/api/pulse" and get:
@@ -1197,14 +1199,15 @@ class Handler(BaseHTTPRequestHandler):
             return "player" if self.app.invites.valid(rest) else None
         return None
 
-    def play_pass(self):
-        """On pc.donald.cool: if you're logged in, hand you a short-lived pass for the sim."""
+    def play_pass(self, vr=False):
+        """On pc.donald.cool: if you're logged in, hand you a short-lived pass for the sim.
+        vr=True drops you in the VR game itself (Quest, or a Rift S in Chrome or Edge) instead of the laptop console."""
         cfg = self.app.cfg
         if self.authed() != "cookie":
-            return self.redirect("/login?next=/play-pass")
+            return self.redirect("/login?next=" + urllib.parse.quote("/play-pass?vr=1" if vr else "/play-pass", safe=""))
         exp = int(time.time()) + 120
         ticket = f"{exp}.{sign(cfg['secret'], f'pass|{exp}')}"
-        self.redirect(f"https://{cfg['play_host']}{PLAY_PASS}?pass={ticket}")
+        self.redirect(f"https://{cfg['play_host']}{PLAY_PASS}?pass={ticket}" + ("&vr=1" if vr else ""))
 
     def play_gate(self, path, query):
         cfg = self.app.cfg
@@ -1219,15 +1222,16 @@ class Handler(BaseHTTPRequestHandler):
             if not (exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, sign(cfg["secret"], f"pass|{exp}"))):
                 return self.redirect("/?bad=1")
             days = int(time.time()) + int(cfg["session_days"]) * 86400
-            return self.let_in(f"own.{days}.{sign(cfg['secret'], f'play|{days}')}", days - int(time.time()))
+            return self.let_in(f"own.{days}.{sign(cfg['secret'], f'play|{days}')}", days - int(time.time()),
+                               "/?vr" if query.get("vr") == "1" else "/")
         if path == "/__elu/join" and get:
             return self.use_invite(query.get("code", ""))
         m = re.fullmatch(r"/join/([^/]{4,20})/?", path)
         role = self.play_role()
         if m and get and (not role or self.app.invites.valid(normalize_code(m.group(1)))):
             return self.use_invite(m.group(1))
-        if role == "operator" and get and path == "/" and not query:
-            return self.redirect("/monitor")  # donald on the laptop gets the sim console
+        if role == "operator" and get and path == "/" and not urllib.parse.urlsplit(self.path).query and not HEADSET_UA.search(self.headers.get("User-Agent") or ""):
+            return self.redirect("/monitor")  # donald on the laptop gets the sim console; /?vr (or a Quest) gets the game
         if role:
             return self.proxy(cfg["play_target"], role)
         if get and "upgrade" not in (self.headers.get("Connection") or "").lower():
@@ -1236,8 +1240,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.static("join.html")  # type an invite code, or log in if you're donald
         return self.send(401, b"locked")
 
-    def let_in(self, cookie, age):
-        self.send(303, extra={"Location": "/", "Set-Cookie":
+    def let_in(self, cookie, age, where="/"):
+        self.send(303, extra={"Location": where, "Set-Cookie":
                               f"{PLAY_COOKIE}={cookie}; Path=/; Max-Age={age}; HttpOnly; Secure; SameSite=Lax"})
 
     def use_invite(self, raw):

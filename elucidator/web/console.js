@@ -668,6 +668,14 @@ async function showSim() {
         el("p", { class: "dim wrap" }, "spawn things, run events and watch the players from outside the headset. only you can open it."),
         el("p", {}, el("a", { class: "btn", href: "/play-pass", target: "_blank", rel: "noopener" }, "open the sim console")),
 
+        el("p", { class: "gap yellow" }, "you, in VR"),
+        el("p", { class: "dim wrap" }, "opens the game itself, signed in as you. no invite needed."),
+        el("p", {}, el("a", { class: "btn", href: "/play-pass?vr=1", target: "_blank", rel: "noopener" }, "play in VR")),
+        el("p", { class: "dim wrap" }, "quest: log in to pc.donald.cool in the quest browser, open this page and tap play in VR. " +
+            "(or just go to play.donald.cool once you're logged in.)"),
+        el("p", { class: "dim wrap" }, "rift s: plug it into a windows PC, open the oculus app, and set oculus as the openxr runtime " +
+            "(settings > general). then tap play in VR in chrome or edge on that PC, click enter VR and put the headset on. firefox has no VR."),
+
         el("p", { class: "gap yellow" }, "invite a friend into VR"),
         el("p", { class: "dim wrap" }, "an invite opens the VR game and nothing else: no sim console, no stats, no files."),
         el("label", { class: "field" }, el("span", {}, "lasts"), hours),
