@@ -236,6 +236,9 @@ function bubble(m) {
         m.meta ? el("p", { class: "meta" }, m.meta) : null,
         m.role === "assistant" && !m.live && content
             ? el("p", { class: "meta" }, el("button", { class: "link", type: "button", onclick: () => copyText(content, notice) }, "copy"))
+            : null,
+        m.role === "assistant" && !m.live && m.error && chat?.messages.at(-1) === m
+            ? el("p", { class: "meta" }, el("button", { class: "link", type: "button", onclick: retry }, "retry"))
             : null);
     return box;
 }
@@ -426,6 +429,53 @@ async function nameChat(c) {
     }
 }
 
+const wait = (ms, signal) => new Promise((ok, fail) => {
+    const t = setTimeout(ok, ms);
+    signal?.addEventListener("abort", () => { clearTimeout(t); fail(new DOMException("stopped", "AbortError")); }, { once: true });
+});
+
+// Phones drop a request that waits minutes, so a cold model is loaded first: ask the PC to start loading it,
+// then check every few seconds until it's in memory. Checks that fail while the phone sleeps are just retried.
+async function warmUp(model, signal, onWait) {
+    const loadedNow = async () => {
+        const r = await fetch("/api/models", { cache: "no-store", signal });
+        if (r.status === 401) location.href = "/";
+        const d = await r.json();
+        return (d.loaded || []).includes(model);
+    };
+    try {
+        if (await loadedNow()) return;
+    } catch (e) {
+        if (e.name === "AbortError") throw e;
+    }
+    const post = () => fetch("/api/warm", { method: "POST", headers: { "Content-Type": "application/json", "X-Elu": "1" },
+        body: JSON.stringify({ model }), signal });
+    await post();
+    const started = Date.now();
+    let lastPost = Date.now();
+    while (Date.now() - started < 20 * 60 * 1000) {
+        onWait(Math.round((Date.now() - started) / 1000));
+        await wait(4000, signal);
+        try {
+            if (await loadedNow()) return;
+            if (Date.now() - lastPost > 60 * 1000) {   // in case the PC restarted Ollama meanwhile
+                lastPost = Date.now();
+                await post();
+            }
+        } catch (e) {
+            if (e.name === "AbortError") throw e;   // otherwise the phone was asleep or offline: keep waiting
+        }
+    }
+    throw new Error("the model didn't finish loading in 20 minutes. try again, or pick a smaller model.");
+}
+
+function friendly(e) {
+    if (/^(Failed to fetch|Load failed|NetworkError)/i.test(e.message || "")) {
+        return "lost the connection to the PC (a phone going to sleep does this). tap retry.";
+    }
+    return e.message;
+}
+
 async function ask(text) {
     if (!modelPick.value) return void (notice.textContent = "no model to talk to yet.");
     const pics = pending.filter((f) => f.kind === "image"), files = pending.filter((f) => f.kind === "file");
@@ -438,10 +488,21 @@ async function ask(text) {
     if (pics.length) mine.images = pics.map((p) => p.data);
     if (files.length) mine.files = files.map(({ name, size, text: t }) => ({ name, size, text: t }));
     chat.messages.push(mine);
+    if (!chats.includes(chat)) chats.push(chat);
+    await answer();
+}
+
+// Retry: drop the failed reply and ask again with the same history
+function retry() {
+    if (running || chat.messages.at(-1)?.role !== "assistant") return;
+    chat.messages.pop();
+    answer();
+}
+
+async function answer() {
     const reply = { role: "assistant", model: chat.model, content: "", thinking: "", live: true };
     chat.messages.push(reply);
     chat.updated = Date.now();
-    if (!chats.includes(chat)) chats.push(chat);
     save();
     showChat();
 
@@ -462,8 +523,16 @@ async function ask(text) {
             if (stick) window.scrollTo(0, document.body.scrollHeight);
         });
     };
-    const started = performance.now();
+    let started = performance.now();
     try {
+        await warmUp(chat.model, running.signal, (secs) => {
+            state.textContent = "loading model";
+            reply.meta = `loading the model into memory, ${duration(secs)} so far. it takes about 5 minutes; ` +
+                "you can lock your phone and come back.";
+            redraw();
+        });
+        reply.meta = "";
+        started = performance.now();
         const history = chat.messages.slice(0, -1).filter((m) => !m.error).map(forModel);
         const d = await stream({ model: chat.model, messages: history }, running.signal, (d, loading) => {
             if (loading) return void (state.textContent = "loading model");
@@ -479,7 +548,10 @@ async function ask(text) {
         }
     } catch (e) {
         if (e.name === "AbortError") reply.meta = "stopped.";
-        else reply.error = e.message === "Failed to fetch" ? "the PC isn't answering." : e.message;
+        else {
+            reply.meta = "";
+            reply.error = friendly(e);
+        }
     } finally {
         reply.live = false;
         running = null;
