@@ -52,7 +52,7 @@ function save() {
     chats.sort((a, b) => b.updated - a.updated);
     if (chat) localStorage.setItem(CURRENT, chat.id);
     const copy = chats.map(({ id, title, titled, model, messages, created, updated }) =>
-        ({ id, title, titled, model, created, updated, messages: messages.map(({ live, ...m }) => m) }));
+        ({ id, title, titled, model, created, updated, messages: messages.map(({ live, showThought, ...m }) => m) }));
     saving = saving.then(async () => {
         try {
             const d = await db();
@@ -229,7 +229,8 @@ function bubble(m) {
         el("p", { class: "who" }, who),
         m.images?.length ? el("div", { class: "pics" }, m.images.map((b) => el("img", { src: `data:image/jpeg;base64,${b}`, alt: "picture you sent" }))) : null,
         m.files?.length ? el("div", { class: "tray" }, m.files.map((f) => fileChip({ kind: "file", ...f }))) : null,
-        thinking ? el("details", { open: m.live && !content }, el("summary", {}, m.live && !content ? "thinking…" : "thought"),
+        thinking ? el("details", { open: m.showThought, ontoggle: (e) => { m.showThought = e.target.open; } }, el("summary", {}, (m.live && !content ? "thinking… " : "thought ") +
+            `(${thinking.trim().split(/\s+/).length} words, tap to read)`),
             el("div", {}, thinking.trim())) : null,
         content || m.error || m.role !== "user" ? el("div", { class: "body" }, m.error || (m.role === "user" ? content : rich(content)),
             m.live && !m.error ? el("span", { class: "blink" }, "█") : null) : null,
@@ -534,7 +535,7 @@ async function answer() {
         reply.meta = "";
         started = performance.now();
         const history = chat.messages.slice(0, -1).filter((m) => !m.error).map(forModel);
-        const d = await stream({ model: chat.model, messages: history }, running.signal, (d, loading) => {
+        const d = await stream({ model: chat.model, messages: history, think: thinkOn() }, running.signal, (d, loading) => {
             if (loading) return void (state.textContent = "loading model");
             reply.content += d.message?.content || "";
             reply.thinking += d.message?.thinking || "";
@@ -601,6 +602,21 @@ $("del").addEventListener("click", () => {
     save();
     chat ? showChat() : newChat();
 });
+// Thinking is on unless you switch it off; the thought stays folded so it never fills the chat
+const THINK = "elu-ai-think";
+const thinkOn = () => localStorage.getItem(THINK) !== "0";
+const thinkBtn = $("think");
+function showThink() {
+    thinkBtn.textContent = `think: ${thinkOn() ? "on" : "off"}`;
+    thinkBtn.classList.toggle("on", thinkOn());
+    thinkBtn.setAttribute("aria-pressed", thinkOn());
+}
+thinkBtn.addEventListener("click", () => {
+    localStorage.setItem(THINK, thinkOn() ? "0" : "1");
+    showThink();
+});
+showThink();
+
 modelPick.addEventListener("change", () => {
     localStorage.setItem(LAST_MODEL, modelPick.value);
     if (chat) chat.model = modelPick.value;
