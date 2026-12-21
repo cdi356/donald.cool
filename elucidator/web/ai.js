@@ -204,7 +204,7 @@ async function ask(text) {
                 buf = buf.slice(cut + 2);
                 if (!line.startsWith("data: ")) continue;
                 const d = JSON.parse(line.slice(6));
-                if (d.error) throw new Error(`Ollama: ${d.error}`);
+                if (d.error) throw new Error(d.error);  // the console has already worded it
                 if (d.message) {
                     reply.content += d.message.content || "";
                     reply.thinking += d.message.thinking || "";

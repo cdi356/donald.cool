@@ -334,6 +334,18 @@ def sim_folder(cfg):
     return Path(cfg.get("sim_dir") or HERE.parent.parent / "the-simulation")
 
 
+def ollama_error(msg, model=""):
+    """Turn Ollama's error into a sentence the chat page can show."""
+    low = str(msg).lower()
+    if any(k in low for k in ("out of memory", "out-of-memory", "unable to allocate", "failed to allocate",
+                              "requires more system memory")):
+        return (f"{model or 'this model'} is too big for the PC's memory (RAM plus the GPU's), "
+                "so it can't load. pick a smaller model, or a smaller quant of this one.")
+    if "not found" in low and "model" in low:
+        return f"{model or 'that model'} isn't on the PC any more. reload the page to see the models it has."
+    return f"Ollama: {msg}"
+
+
 def sim_access(cfg):
     """The sim's own codes (runtime/server.json), so the console can sign people in to the sim for them."""
     folder = sim_folder(cfg)
@@ -1440,7 +1452,7 @@ class Handler(BaseHTTPRequestHandler):
                 msg = json.loads(e.read() or b"{}").get("error") or str(e)
             except ValueError:
                 msg = str(e)
-            return self.json({"error": f"Ollama: {msg}"}, 502)
+            return self.json({"error": ollama_error(msg, model)}, 502)
         except OSError:
             return self.json({"error": "Ollama isn't answering on the PC. Start Ollama, then try again."}, 503)
         # Server-sent events, so Cloudflare passes each piece along as it comes instead of holding the reply
@@ -1450,6 +1462,11 @@ class Handler(BaseHTTPRequestHandler):
             with up:
                 for line in up:
                     line = line.strip()
+                    if line.startswith(b'{"error"'):
+                        try:
+                            line = json.dumps({"error": ollama_error(json.loads(line)["error"], model)}).encode()
+                        except (ValueError, KeyError, TypeError):
+                            pass
                     if line:
                         self.wfile.write(b"data: " + line + b"\n\n")
                         self.wfile.flush()
