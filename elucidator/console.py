@@ -74,6 +74,8 @@ DEFAULTS = {
     "ollama_url": "http://127.0.0.1:11434",  # Ollama on this PC; it stays private, the console talks to it
     "ai_model": "",  # model the chat page starts on; blank means the first one Ollama lists
     "ai_system": "",  # optional system prompt for every new chat
+    "ai_preload": "",  # model to keep loaded while nobody is at the PC, so chats answer at once; blank = off
+    "ai_preload_idle": 10,  # minutes without mouse or keyboard input before it loads
     "roots": {},
     "session_days": 30,
     "password_hash": "",
@@ -763,6 +765,89 @@ class Monitor(threading.Thread):
 
 
 # ---------------------------------------------------------------- the web server
+
+def idle_seconds():
+    """Seconds since the last mouse or keyboard input on this PC, or None if it can't tell."""
+    if not WINDOWS:
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    class LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+    info = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+    if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+        return None
+    return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000
+
+
+class Preloader(threading.Thread):
+    """Keeps the AI model loaded while nobody is at the PC, so a chat from the phone answers at once.
+
+    A big model takes minutes to load from disk. When there has been no mouse or keyboard input for
+    ai_preload_idle minutes (and the GPU isn't busy, e.g. with a game on a controller), this loads
+    "ai_preload" and tells Ollama to keep it. Once someone is back at the PC, Ollama is told to let it
+    go 10 minutes later, unless a chat came in recently, so the memory is free for other things."""
+
+    RELEASE = "10m"
+
+    def __init__(self, app):
+        super().__init__(daemon=True)
+        self.app = app
+        self.pinned = None      # the model we asked Ollama to keep
+        self.loading = False
+
+    def ollama(self, payload, timeout):
+        url = str(self.app.cfg["ollama_url"]).rstrip("/") + "/api/generate"
+        req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            r.read()
+
+    def load(self, model):
+        try:
+            self.ollama({"model": model, "keep_alive": -1}, timeout=900)
+            if self.pinned != model:
+                print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} preloaded {model}: nobody at the PC")
+            self.pinned = model
+        except OSError as e:
+            print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} couldn't preload {model}: {e}")
+        finally:
+            self.loading = False
+
+    def tick(self):
+        cfg = self.app.cfg
+        model = str(cfg.get("ai_preload") or "")
+        idle = idle_seconds()
+        if idle is None:
+            return
+        away = model and idle >= float(cfg.get("ai_preload_idle") or 10) * 60
+        if away:
+            gpus = query_gpus() or []
+            if any((g.get("util") or 0) > 40 for g in gpus):
+                return  # something is using the GPU, likely a game: leave the memory alone
+            if not self.loading:
+                # Loads the model if it isn't, and renews "keep it" after each chat (a chat sets 5 minutes)
+                self.loading = True
+                threading.Thread(target=self.load, args=(model,), daemon=True).start()
+        elif self.pinned and idle < 60:
+            if time.time() - getattr(self.app, "ai_last_chat", 0) < 600:
+                return  # chatting right now: keep it
+            try:
+                self.ollama({"model": self.pinned, "keep_alive": self.RELEASE}, timeout=30)
+                print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} back at the PC: {self.pinned} unloads in {self.RELEASE}")
+                self.pinned = None
+            except OSError:
+                pass
+
+    def run(self):
+        while True:
+            time.sleep(30)
+            try:
+                self.tick()
+            except Exception as e:  # keep the console up whatever happens here
+                print(f"preloader: {e!r}")
+
 
 class App:
     def __init__(self):
@@ -1469,6 +1554,7 @@ class Handler(BaseHTTPRequestHandler):
         self.json({"ok": True})
 
     def ai_chat(self):
+        self.app.ai_last_chat = time.time()  # the preloader keeps the model while chats come in
         n = int(self.headers.get("Content-Length") or 0)
         if n > AI_MAX_BODY:
             return self.json({"error": "that's too much to send at once. try smaller files, or start a new chat."}, 413)
@@ -1682,6 +1768,7 @@ def serve():
     if sys.stderr is None:  # started by pythonw: send messages to a log file
         sys.stdout = sys.stderr = open(DATA / "console.log", "a", buffering=1, encoding="utf-8")
     app.monitor.start()
+    Preloader(app).start()
     server = ThreadingHTTPServer((cfg["host"], int(cfg["port"])), Handler)
     server.daemon_threads = True
     server.app = app
