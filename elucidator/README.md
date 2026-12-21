@@ -90,6 +90,10 @@ console password, the same way play.donald.cool is.
   downloaded as a .gguf needs its `mmproj` file imported alongside it for that.
 - Models that think out loud (qwen3, deepseek-r1 and similar) show their reasoning folded under **thought**.
 - `"ai_system"` in config.json adds a system prompt to every chat, e.g. `"keep answers short"`.
+- **Ready when you're away:** set `"ai_preload"` to a model name. After `"ai_preload_idle"` minutes (10) with
+  no mouse or keyboard input, the console loads it and keeps it, so a chat from your phone answers at once.
+  It holds off while the GPU is busy (a game on a controller), and 10 minutes after you're back at the PC
+  it lets the model go again, unless you've been chatting. The console log notes each load and release.
 - Ollama stays private: it listens on 127.0.0.1:11434 (its default), and only the console talks to it.
   Don't set `OLLAMA_HOST=0.0.0.0`. If Ollama runs somewhere else, set `"ollama_url"`.
 - If the page says **offline**, Ollama isn't running: open it from the Start menu (it sits in the tray).
