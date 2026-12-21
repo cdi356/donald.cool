@@ -202,9 +202,10 @@ async function ask(text) {
             while ((cut = buf.indexOf("\n\n")) >= 0) {
                 const line = buf.slice(0, cut);
                 buf = buf.slice(cut + 2);
+                if (line.startsWith(": loading")) state.textContent = "loading model";  // big models take minutes from disk
                 if (!line.startsWith("data: ")) continue;
                 const d = JSON.parse(line.slice(6));
-                if (d.error) throw new Error(`Ollama: ${d.error}`);
+                if (d.error) throw new Error(d.error);  // the console has already worded it
                 if (d.message) {
                     reply.content += d.message.content || "";
                     reply.thinking += d.message.thinking || "";

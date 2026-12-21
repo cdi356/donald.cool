@@ -334,6 +334,18 @@ def sim_folder(cfg):
     return Path(cfg.get("sim_dir") or HERE.parent.parent / "the-simulation")
 
 
+def ollama_error(msg, model=""):
+    """Turn Ollama's error into a sentence the chat page can show."""
+    low = str(msg).lower()
+    if any(k in low for k in ("out of memory", "out-of-memory", "unable to allocate", "failed to allocate",
+                              "requires more system memory")):
+        return (f"{model or 'this model'} is too big for the PC's memory (RAM plus the GPU's), "
+                "so it can't load. pick a smaller model, or a smaller quant of this one.")
+    if "not found" in low and "model" in low:
+        return f"{model or 'that model'} isn't on the PC any more. reload the page to see the models it has."
+    return f"Ollama: {msg}"
+
+
 def sim_access(cfg):
     """The sim's own codes (runtime/server.json), so the console can sign people in to the sim for them."""
     folder = sim_folder(cfg)
@@ -1433,23 +1445,54 @@ class Handler(BaseHTTPRequestHandler):
         payload = {"model": model, "messages": messages, "stream": True}
         if isinstance(data.get("think"), bool):
             payload["think"] = data["think"]
-        try:
-            up = self.ollama("/api/chat", payload, timeout=600)  # a cold model can take a while to load
-        except urllib.error.HTTPError as e:
-            try:
-                msg = json.loads(e.read() or b"{}").get("error") or str(e)
-            except ValueError:
-                msg = str(e)
-            return self.json({"error": f"Ollama: {msg}"}, 502)
-        except OSError:
-            return self.json({"error": "Ollama isn't answering on the PC. Start Ollama, then try again."}, 503)
-        # Server-sent events, so Cloudflare passes each piece along as it comes instead of holding the reply
+        # Server-sent events, so Cloudflare passes each piece along as it comes instead of holding the reply.
+        # They start right away: a big model can take minutes to load from disk, and Cloudflare drops a
+        # request that sends nothing for 100 seconds, so a comment line goes out every 15 seconds meanwhile.
         self.head(200, "text/event-stream; charset=utf-8", extra={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
         self.close_connection = True
+        opened = {}
+
+        def connect():
+            try:
+                opened["up"] = self.ollama("/api/chat", payload, timeout=900)
+            except urllib.error.HTTPError as e:
+                try:
+                    msg = json.loads(e.read() or b"{}").get("error") or str(e)
+                except ValueError:
+                    msg = str(e)
+                opened["error"] = ollama_error(msg, model)
+            except OSError:
+                opened["error"] = "Ollama isn't answering on the PC. Start Ollama, then try again."
+
+        waiter = threading.Thread(target=connect, daemon=True)
+        waiter.start()
+        try:
+            while waiter.is_alive():
+                waiter.join(15)
+                if waiter.is_alive():
+                    self.wfile.write(b": loading\n\n")
+                    self.wfile.flush()
+        except OSError:
+            waiter.join()  # the page went away while the model loaded: let go of Ollama's reply too
+            if "up" in opened:
+                opened["up"].close()
+            return
+        if "error" in opened:
+            try:
+                self.wfile.write(b"data: " + json.dumps({"error": opened["error"]}).encode() + b"\n\n")
+            except OSError:
+                pass
+            return
+        up = opened["up"]
         try:
             with up:
                 for line in up:
                     line = line.strip()
+                    if line.startswith(b'{"error"'):
+                        try:
+                            line = json.dumps({"error": ollama_error(json.loads(line)["error"], model)}).encode()
+                        except (ValueError, KeyError, TypeError):
+                            pass
                     if line:
                         self.wfile.write(b"data: " + line + b"\n\n")
                         self.wfile.flush()
