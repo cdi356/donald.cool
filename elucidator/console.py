@@ -1395,6 +1395,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.ai_models()
         if post and path == "/api/chat":
             return self.ai_chat()
+        if post and path == "/api/warm":
+            return self.ai_warm()
         if post and path == "/api/logout":
             return self.json({"ok": True}, extra={"Set-Cookie": f"{AI_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"})
         return self.json({"error": "not found"}, 404)
@@ -1438,6 +1440,33 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, ValueError):
                 return False
         return seen[name]
+
+    def ai_warm(self):
+        """Start loading a model and answer at once. A big model takes minutes to load from disk, longer
+        than a phone keeps one request open, so the page asks for this, then checks /api/models until
+        the model shows as loaded, and only then sends the chat."""
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            model = str(json.loads(self.rfile.read(min(n, 4096)) or b"{}").get("model") or "")
+        except (ValueError, AttributeError):
+            return self.json({"error": "bad request"}, 400)
+        if not model:
+            return self.json({"error": "bad request"}, 400)
+        warming = self.app.__dict__.setdefault("ai_warming", {})
+        if time.time() - warming.get(model, 0) > 900:  # one load at a time per model
+            warming[model] = time.time()
+
+            def load():
+                try:
+                    with self.ollama("/api/generate", {"model": model}, timeout=900) as r:
+                        r.read()
+                except OSError:
+                    pass
+                finally:
+                    warming.pop(model, None)
+
+            threading.Thread(target=load, daemon=True).start()
+        self.json({"ok": True})
 
     def ai_chat(self):
         n = int(self.headers.get("Content-Length") or 0)
