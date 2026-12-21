@@ -112,6 +112,7 @@ if (Get-Service cloudflared -ErrorAction SilentlyContinue) {
         and run it in THIS window. It contains a secret token: don't paste it anywhere else.
      3. Public hostname: subdomain pc, domain donald.cool, type HTTP, URL 127.0.0.1:8470
         and another: subdomain play, type HTTP, URL 127.0.0.1:8470 (yes, the console: it guards the sim)
+        and one more: subdomain ai, type HTTP, URL 127.0.0.1:8470 (the AI chat page, also guarded by the console)
      4. Open https://pc.donald.cool on your phone with Wi-Fi off.
 "@ -ForegroundColor Cyan
 }

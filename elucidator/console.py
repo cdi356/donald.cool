@@ -26,6 +26,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
@@ -50,6 +51,8 @@ LOCAL_KEY_PATH = DATA / "local.key"
 
 COOKIE = "elu"
 PLAY_COOKIE = "elu_play"
+AI_COOKIE = "elu_ai"
+AI_MAX_BODY = 4 * 1024 * 1024  # a long chat with its whole history
 PLAY_PASS = "/__elu/pass"  # the one path the console keeps for itself on the game's address
 PBKDF2_ITERS = 600_000
 TOKEN_RE = r"[A-Za-z0-9_-]{8,32}"
@@ -67,6 +70,10 @@ DEFAULTS = {
     "play_host": "play.donald.cool",
     "play_target": "127.0.0.1:8480",
     "sim_dir": "",  # the-simulation folder; blank means next to this repo, e.g. C:/the-simulation
+    "ai_host": "ai.donald.cool",
+    "ollama_url": "http://127.0.0.1:11434",  # Ollama on this PC; it stays private, the console talks to it
+    "ai_model": "",  # model the chat page starts on; blank means the first one Ollama lists
+    "ai_system": "",  # optional system prompt for every new chat
     "roots": {},
     "session_days": 30,
     "password_hash": "",
@@ -921,6 +928,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.play_gate(path, query)
         if path == "/play-pass" and get:
             return self.play_pass()
+        # ai.donald.cool: the chat page for the models Ollama runs on this PC, owner only
+        if host and host == str(self.app.cfg.get("ai_host") or "").lower():
+            return self.ai_gate(path, query)
+        if path == "/ai-pass" and get:
+            return self.ai_pass()
 
         # anyone
         if path == "/api/pulse" and get:
@@ -1317,6 +1329,132 @@ class Handler(BaseHTTPRequestHandler):
                 self.connection.shutdown(socket.SHUT_RDWR)
             except OSError:
                 pass
+
+    # -- ai.donald.cool
+
+    def ai_owner(self):
+        """True if this browser holds donald's pass for the chat page."""
+        try:
+            jar = SimpleCookie(self.headers.get("Cookie", ""))
+        except CookieError:
+            return False
+        if AI_COOKIE not in jar:
+            return False
+        exp, _, sig = jar[AI_COOKIE].value.partition(".")
+        return exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, sign(self.app.cfg["secret"], f"ai|{exp}"))
+
+    def ai_pass(self):
+        """On pc.donald.cool: if you're logged in, hand you a short-lived pass for the chat page."""
+        cfg = self.app.cfg
+        if self.authed() != "cookie":
+            return self.redirect("/login?next=/ai-pass")
+        exp = int(time.time()) + 120
+        self.app.activity.add("ai-opened", **self.where())
+        self.redirect(f"https://{cfg['ai_host']}{PLAY_PASS}?pass={exp}.{sign(cfg['secret'], f'aipass|{exp}')}")
+
+    def ai_gate(self, path, query):
+        cfg = self.app.cfg
+        get, post = self.command in ("GET", "HEAD"), self.command == "POST"
+        if path.startswith("/__elu/static/") and get:
+            return self.static(path[len("/__elu/static/"):])
+        if path in ("/favicon.ico", "/favicon.png") and get:
+            return self.static("favicon.png")
+        if path == "/robots.txt" and get:
+            return self.send(200, b"User-agent: *\nDisallow: /\n")
+        if path == PLAY_PASS and get:
+            exp, _, sig = query.get("pass", "").partition(".")
+            if not (exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, sign(cfg["secret"], f"aipass|{exp}"))):
+                return self.redirect("/")
+            days = int(time.time()) + int(cfg["session_days"]) * 86400
+            cookie = f"{days}.{sign(cfg['secret'], f'ai|{days}')}"
+            return self.send(303, extra={"Location": "/", "Set-Cookie":
+                                         f"{AI_COOKIE}={cookie}; Path=/; Max-Age={days - int(time.time())}; HttpOnly; Secure; SameSite=Lax"})
+        if not self.ai_owner():
+            if get and path == "/":
+                return self.static("ai-locked.html")
+            if get and not path.startswith("/api/"):
+                return self.redirect("/")
+            return self.json({"error": "log in first"}, 401)
+        if get and path == "/":
+            return self.static("ai.html")
+        if post and self.headers.get("X-Elu") != "1":
+            return self.json({"error": "bad request"}, 403)  # blocks forms posted from other sites
+        if get and path == "/api/models":
+            return self.ai_models()
+        if post and path == "/api/chat":
+            return self.ai_chat()
+        if post and path == "/api/logout":
+            return self.json({"ok": True}, extra={"Set-Cookie": f"{AI_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"})
+        return self.json({"error": "not found"}, 404)
+
+    def ollama(self, path, payload=None, timeout=10):
+        url = str(self.app.cfg["ollama_url"]).rstrip("/") + path
+        data = json.dumps(payload).encode() if payload is not None else None
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
+        return urllib.request.urlopen(req, timeout=timeout)
+
+    def ai_models(self):
+        cfg = self.app.cfg
+        try:
+            with self.ollama("/api/tags") as r:
+                tags = json.load(r).get("models") or []
+            try:
+                with self.ollama("/api/ps", timeout=3) as r:
+                    loaded = [m.get("name") for m in json.load(r).get("models") or []]
+            except (OSError, ValueError):
+                loaded = []
+        except (OSError, ValueError):
+            return self.json({"error": "Ollama isn't answering on the PC. Start Ollama, then try again."}, 503)
+        models = [{"name": m.get("name"), "size": m.get("size"),
+                   "params": (m.get("details") or {}).get("parameter_size", ""),
+                   "family": (m.get("details") or {}).get("family", "")} for m in tags if m.get("name")]
+        models.sort(key=lambda m: m["name"])
+        names = [m["name"] for m in models]
+        want = str(cfg.get("ai_model") or "")
+        default = want if want in names else next((n for n in names if n.split(":")[0] == want), names[0] if names else "")
+        self.json({"name": cfg["name"], "models": models, "default": default, "loaded": loaded,
+                   "system": bool(cfg.get("ai_system"))})
+
+    def ai_chat(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > AI_MAX_BODY:
+            return self.json({"error": "this chat is too long. start a new one."}, 413)
+        try:
+            data = json.loads(self.rfile.read(n) or b"{}")
+            model = str(data.get("model") or "")
+            messages = [{"role": str(m["role"]), "content": str(m["content"])} for m in data.get("messages") or []]
+        except (ValueError, TypeError, KeyError):
+            return self.json({"error": "bad request"}, 400)
+        if not model or not messages or any(m["role"] not in ("user", "assistant", "system") for m in messages):
+            return self.json({"error": "bad request"}, 400)
+        system = str(self.app.cfg.get("ai_system") or "")
+        if system and messages[0]["role"] != "system":
+            messages.insert(0, {"role": "system", "content": system})
+        payload = {"model": model, "messages": messages, "stream": True}
+        if isinstance(data.get("think"), bool):
+            payload["think"] = data["think"]
+        try:
+            up = self.ollama("/api/chat", payload, timeout=600)  # a cold model can take a while to load
+        except urllib.error.HTTPError as e:
+            try:
+                msg = json.loads(e.read() or b"{}").get("error") or str(e)
+            except ValueError:
+                msg = str(e)
+            return self.json({"error": f"Ollama: {msg}"}, 502)
+        except OSError:
+            return self.json({"error": "Ollama isn't answering on the PC. Start Ollama, then try again."}, 503)
+        # Server-sent events, so Cloudflare passes each piece along as it comes instead of holding the reply
+        self.head(200, "text/event-stream; charset=utf-8", extra={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+        self.close_connection = True
+        try:
+            with up:
+                for line in up:
+                    line = line.strip()
+                    if line:
+                        self.wfile.write(b"data: " + line + b"\n\n")
+                        self.wfile.flush()
+        except OSError:
+            pass  # the page hit stop or went away: closing our end tells Ollama to stop too
 
     def list_invites(self):
         rows = [{"token": t, "code": t, "url": self.invite_url(t), "live": i["expires"] > time.time(), **i}

@@ -111,3 +111,30 @@ button.link.on, .pick.on { color: #f0f; }
 .gbar .fill { display: block; height: 100%; background: currentColor; }
 .graph { display: flex; flex: 1; min-width: 0; align-items: flex-end; gap: 1px; height: 1.1em; color: #0ff; overflow: hidden; }
 .graph i { flex: 1 1 0; min-width: 1px; background: currentColor; }
+
+/* ai.donald.cool: chat with the models Ollama runs on the PC */
+body.ai { padding-bottom: 0; }
+@media (min-width: 900px) { body.ai { width: 72ch; font-size: 17px; } }
+.ai h2 { margin-top: .5em; }
+.ai-bar .controls { margin: .2em 0 .4em; }
+#log { flex: 1; }
+.msg { margin: 0 0 1em; }
+.msg .who { color: #ff0; }
+.msg.user .who { color: #0ff; }
+.msg .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.user .body { color: #0ff; }
+.msg .body pre { white-space: pre; overflow-x: auto; background: #002; color: #0f0; padding: .3em 1ch; margin: .3em 0; }
+.msg .body code { color: #0f0; }
+.msg .body strong { color: #ff0; font-weight: normal; }
+.msg .body .h { color: #ff0; }
+.msg .meta { color: #555; font-size: .8em; }
+.msg.error .body { color: #f44; }
+.msg details { color: #555; margin: .2em 0; }
+.msg details summary { cursor: pointer; color: #f0f; }
+.msg details div { white-space: pre-wrap; overflow-wrap: anywhere; border-left: 1ch solid #222; padding-left: 1ch; }
+.ask { position: sticky; bottom: 3.4em; display: flex; gap: 1ch; align-items: flex-end; background: #000; padding: .3em 0; border-top: 2px solid #00f; }
+.ask textarea { flex: 1; min-width: 0; resize: none; max-height: 40vh; font: inherit; background: #000; color: #0f0;
+  border: 0; border-bottom: 2px solid #00f; padding: .1em .3ch; border-radius: 0; }
+.ask textarea:focus { outline: none; border-color: #0f0; }
+.ask .btn { margin: 0; }
+.ask + #notice { margin-top: 0; }

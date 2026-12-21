@@ -11,6 +11,7 @@ A password-locked console for Elucidator (the home PC), served at **pc.donald.co
 | 440 activity | logins, wrong passwords, downloads and links made, with IP and country |
 | 450 processes | busiest and biggest programs |
 | 460 the sim | open the sim, and make or end invite links for friends |
+| 470 ai chat | opens **ai.donald.cool**, the chat with the models Ollama runs on the PC |
 | 490 settings | log out, or log out every browser |
 
 **Share links** look like `https://pc.donald.cool/s/Ab3dE...`. Whoever gets one can download that one file
@@ -69,12 +70,32 @@ You don't need `host.py` any more: the console runs the sim's server itself and 
 **Setup:** the sim has to sit next to this repo (`C:\the-simulation` beside `C:\donald.cool`), or set
 `"sim_dir"` in config.json. Change the address or port with `play_host` and `play_target`.
 
+## AI chat (ai.donald.cool)
+
+A chat page for the models **Ollama** runs on Elucidator. Only you can use it: it's locked behind the
+console password, the same way play.donald.cool is.
+
+- **Open it:** page 470 on the console (or type 470), or go to ai.donald.cool and tap **log in**.
+  The pass lasts 30 days in that browser.
+- **Models:** the page lists every model you've pulled, with `*` next to ones already loaded on the GPU.
+  Pull more in PowerShell with `ollama pull <name>` and reload the page. Set the one it starts on with
+  `"ai_model"` in config.json (blank means the first in the list, or the last one you picked in that browser).
+- **Chats** are saved in that browser only, never on the PC. Switch between them with the **chat** menu.
+  Enter sends, Shift+Enter makes a new line (on a phone, use the send button). **stop** ends a reply
+  and tells Ollama to stop too.
+- Models that think out loud (qwen3, deepseek-r1 and similar) show their reasoning folded under **thought**.
+- `"ai_system"` in config.json adds a system prompt to every chat, e.g. `"keep answers short"`.
+- Ollama stays private: it listens on 127.0.0.1:11434 (its default), and only the console talks to it.
+  Don't set `OLLAMA_HOST=0.0.0.0`. If Ollama runs somewhere else, set `"ollama_url"`.
+- If the page says **offline**, Ollama isn't running: open it from the Start menu (it sits in the tray).
+
 ## How it fits together
 
 ```
 browser ──https──> Cloudflare ──tunnel──> cloudflared ──> 127.0.0.1:8470  console.py
-                                                    (pc. and play.donald.cool)  │
-                                                         play, once let in  └──> 127.0.0.1:8480  the sim (serve.py, switched on from page 460)
+                                             (pc., play. and ai.donald.cool)  │
+                                                         play, once let in  ├──> 127.0.0.1:8480  the sim (serve.py, switched on from page 460)
+                                                         ai, once let in    └──> 127.0.0.1:11434 Ollama
 ```
 
 The console only listens on 127.0.0.1, so nothing on your network can reach it directly and no router ports are opened.
@@ -107,6 +128,7 @@ Steps 1–3 work either way.
    Then add a public hostname: subdomain `pc`, domain `donald.cool`, service HTTP, URL `127.0.0.1:8470`.
    For the game, add another: subdomain `play`, URL `127.0.0.1:8470`. That's the **console's** port, not
    the game's: the console checks who's asking, then passes them through to the game on 8480.
+   For the AI chat, add one more: subdomain `ai`, URL `127.0.0.1:8470` (the console again, not Ollama's port).
 5. **The sim.** In PowerShell:
    ```
    git clone https://github.com/cdi356/the-simulation C:\the-simulation
