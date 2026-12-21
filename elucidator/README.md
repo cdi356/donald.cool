@@ -80,9 +80,14 @@ console password, the same way play.donald.cool is.
 - **Models:** the page lists every model you've pulled, with `*` next to ones already loaded on the GPU.
   Pull more in PowerShell with `ollama pull <name>` and reload the page. Set the one it starts on with
   `"ai_model"` in config.json (blank means the first in the list, or the last one you picked in that browser).
-- **Chats** are saved in that browser only, never on the PC. Switch between them with the **chat** menu.
+- **Chats** are saved in that browser only, never on the PC. They're listed on the left (on a phone, swipe
+  right or tap ☰). After the first answer the model names each chat in a few words, with the day it was
+  last used underneath. Chats left alone for 7 days move into **archive** at the bottom of the list.
   Enter sends, Shift+Enter makes a new line (on a phone, use the send button). **stop** ends a reply
   and tells Ollama to stop too.
+- **Attach** with **+**, by pasting, or by dragging onto the page. Text and code files go into the message
+  as text, up to 512 KB each. Pictures only work with models that can see (marked `[sees]`); a model
+  downloaded as a .gguf needs its `mmproj` file imported alongside it for that.
 - Models that think out loud (qwen3, deepseek-r1 and similar) show their reasoning folded under **thought**.
 - `"ai_system"` in config.json adds a system prompt to every chat, e.g. `"keep answers short"`.
 - Ollama stays private: it listens on 127.0.0.1:11434 (its default), and only the console talks to it.

@@ -1,50 +1,176 @@
 "use strict";
 // ai.donald.cool: chat with the models Ollama runs on Elucidator.
-// Chats are kept in this browser only (localStorage); the PC keeps nothing.
+// Chats are kept in this browser only (IndexedDB); the PC keeps nothing.
 
 const $ = (id) => document.getElementById(id);
 const log = $("log"), prompt = $("prompt"), send = $("send"), notice = $("notice");
-const modelPick = $("model"), chatPick = $("chats"), state = $("state");
+const modelPick = $("model"), state = $("state"), side = $("side"), shade = $("shade"), menu = $("menu");
+const tray = $("tray"), picker = $("files"), form = $("ask");
 
-const STORE = "elu-ai-chats", CURRENT = "elu-ai-current", LAST_MODEL = "elu-ai-model";
-let chats = load();
+const OLD_STORE = "elu-ai-chats", CURRENT = "elu-ai-current", LAST_MODEL = "elu-ai-model";
+const DAY = 86400000, ARCHIVE_AFTER = 7 * DAY;
+const MAX_TEXT_FILE = 512 * 1024, MAX_PIC_SIDE = 1536;
+
+let chats = [];
 let chat = null;          // the chat on screen
 let running = null;       // AbortController while a reply streams in
+let pending = [];         // pictures and files waiting to go with the next message
+const vision = {};        // model name -> can it see pictures
 const touch = matchMedia("(pointer: coarse)").matches;
+const wide = matchMedia("(min-width: 1100px)");
 
-function load() {
-    try { return JSON.parse(localStorage.getItem(STORE)) || []; } catch { return []; }
+// ---------- keeping chats: IndexedDB holds pictures that localStorage has no room for
+
+function db() {
+    return new Promise((ok, fail) => {
+        const req = indexedDB.open("elu-ai", 1);
+        req.onupgradeneeded = () => req.result.createObjectStore("kv");
+        req.onsuccess = () => ok(req.result);
+        req.onerror = () => fail(req.error);
+    });
 }
 
+async function load() {
+    try {
+        const d = await db();
+        const got = await new Promise((ok, fail) => {
+            const r = d.transaction("kv").objectStore("kv").get("chats");
+            r.onsuccess = () => ok(r.result);
+            r.onerror = () => fail(r.error);
+        });
+        if (got) return got;
+    } catch { /* private mode or blocked: fall through */ }
+    try {   // chats saved before pictures came along
+        const old = JSON.parse(localStorage.getItem(OLD_STORE)) || [];
+        old.forEach((c) => { c.created ??= c.updated; });
+        return old;
+    } catch { return []; }
+}
+
+let saving = Promise.resolve();
 function save() {
     chats.sort((a, b) => b.updated - a.updated);
-    try {
-        localStorage.setItem(STORE, JSON.stringify(chats));
-    } catch {
-        // full: drop the oldest chats until it fits
-        while (chats.length > 1) {
-            chats.pop();
-            try { localStorage.setItem(STORE, JSON.stringify(chats)); break; } catch { /* keep dropping */ }
-        }
-    }
     if (chat) localStorage.setItem(CURRENT, chat.id);
+    const copy = chats.map(({ id, title, titled, model, messages, created, updated }) =>
+        ({ id, title, titled, model, created, updated, messages: messages.map(({ live, ...m }) => m) }));
+    saving = saving.then(async () => {
+        try {
+            const d = await db();
+            await new Promise((ok, fail) => {
+                const t = d.transaction("kv", "readwrite");
+                t.objectStore("kv").put(copy, "chats");
+                t.oncomplete = ok;
+                t.onerror = () => fail(t.error);
+            });
+            localStorage.removeItem(OLD_STORE);
+        } catch {
+            notice.textContent = "couldn't save chats in this browser.";
+        }
+    });
+    listChats();
 }
 
 function newChat() {
     if (running) return;
-    chat = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: "", model: modelPick.value, messages: [], updated: Date.now() };
+    chat = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: "", titled: false,
+        model: modelPick.value, messages: [], created: Date.now(), updated: Date.now() };
     showChat();
+    closeSide();
     prompt.focus();
+}
+
+// ---------- the chat list on the left
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+function when(t) {
+    const d = new Date(t), today = new Date();
+    const days = Math.round((new Date(today.toDateString()) - new Date(d.toDateString())) / DAY);
+    if (days <= 0) return "today";
+    if (days === 1) return "yesterday";
+    return `${MONTHS[d.getMonth()]} ${d.getDate()}` + (d.getFullYear() !== today.getFullYear() ? ` ${d.getFullYear()}` : "");
 }
 
 function title(c) {
     return c.title || "new chat";
 }
 
-function listChats() {
-    chatPick.replaceChildren(...[...(chat && !chats.includes(chat) ? [chat] : []), ...chats].map((c) =>
-        el("option", { value: c.id, selected: c === chat }, title(c))));
+function item(c) {
+    return el("button", { type: "button", "aria-current": c === chat ? "true" : "false", onclick: () => pick(c) },
+        el("span", { class: "t" }, title(c)),
+        el("span", { class: "d" }, when(c.updated)));
 }
+
+function listChats() {
+    const cut = Date.now() - ARCHIVE_AFTER;
+    const all = [...(chat && !chats.includes(chat) ? [chat] : []), ...chats];
+    const recent = all.filter((c) => c.updated >= cut || c === chat && !chats.includes(c));
+    const old = all.filter((c) => !recent.includes(c));
+    $("recent").replaceChildren(...recent.map(item));
+    $("archived").replaceChildren(...old.map(item));
+    $("archive").hidden = !old.length;
+    $("archive-count").textContent = old.length ? `(${old.length})` : "";
+}
+
+function pick(c) {
+    if (running) return;
+    chat = c;
+    localStorage.setItem(CURRENT, chat.id);
+    showChat();
+    closeSide();
+}
+
+function openSide() {
+    if (wide.matches) return;
+    side.classList.add("open");
+    shade.hidden = false;
+    menu.setAttribute("aria-expanded", "true");
+}
+
+function closeSide() {
+    side.classList.remove("open");
+    side.style.transform = "";
+    shade.hidden = true;
+    menu.setAttribute("aria-expanded", "false");
+}
+
+menu.addEventListener("click", () => (side.classList.contains("open") ? closeSide() : openSide()));
+shade.addEventListener("click", closeSide);
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSide(); });
+
+// Swipe right anywhere to open the list, left to close it. Code blocks and the text box keep their own swipes.
+let swipe = null;
+document.addEventListener("touchstart", (e) => {
+    if (wide.matches || e.touches.length !== 1 || e.target.closest("pre, textarea, select, .msg .pics")) return;
+    const t = e.touches[0];
+    swipe = { x: t.clientX, y: t.clientY, open: side.classList.contains("open"), dx: 0, decided: false, horizontal: false };
+}, { passive: true });
+document.addEventListener("touchmove", (e) => {
+    if (!swipe) return;
+    const t = e.touches[0];
+    const dx = t.clientX - swipe.x, dy = t.clientY - swipe.y;
+    if (!swipe.decided && Math.hypot(dx, dy) > 10) {
+        swipe.decided = true;
+        swipe.horizontal = Math.abs(dx) > Math.abs(dy) * 1.5 && (swipe.open ? dx < 0 : dx > 0);
+    }
+    if (!swipe.horizontal) return;
+    swipe.dx = dx;
+    const w = side.offsetWidth;
+    const shift = swipe.open ? Math.min(0, dx) : Math.min(0, dx - w);
+    side.classList.add("dragging");
+    side.style.transform = `translateX(${shift}px)`;
+}, { passive: true });
+document.addEventListener("touchend", () => {
+    if (!swipe) return;
+    side.classList.remove("dragging");
+    side.style.transform = "";
+    if (swipe.horizontal) {
+        const far = Math.abs(swipe.dx) > side.offsetWidth / 4;
+        if (swipe.open) far ? closeSide() : openSide();
+        else far ? openSide() : closeSide();
+    }
+    swipe = null;
+});
+wide.addEventListener("change", closeSide);
 
 // ---------- a light markdown: code blocks, `code`, **bold** and # headings, built without innerHTML
 
@@ -88,15 +214,25 @@ function split(m) {
     return { thinking, content };
 }
 
+function fileChip(f, remove) {
+    return el("span", { class: "chip" },
+        f.kind === "image" ? el("img", { src: f.url, alt: "" }) : null,
+        el("span", { class: "name" }, f.name),
+        f.kind === "file" ? el("span", { class: "dim" }, bytes(f.size)) : null,
+        remove ? el("button", { class: "link", type: "button", "aria-label": `remove ${f.name}`, onclick: remove }, "×") : null);
+}
+
 function bubble(m) {
     const who = m.role === "user" ? "you" : (m.model || "elucidator");
     const { thinking, content } = m.role === "user" ? { thinking: "", content: m.content } : split(m);
     const box = el("div", { class: `msg ${m.role}${m.error ? " error" : ""}` },
         el("p", { class: "who" }, who),
+        m.images?.length ? el("div", { class: "pics" }, m.images.map((b) => el("img", { src: `data:image/jpeg;base64,${b}`, alt: "picture you sent" }))) : null,
+        m.files?.length ? el("div", { class: "tray" }, m.files.map((f) => fileChip({ kind: "file", ...f }))) : null,
         thinking ? el("details", { open: m.live && !content }, el("summary", {}, m.live && !content ? "thinking…" : "thought"),
             el("div", {}, thinking.trim())) : null,
-        el("div", { class: "body" }, m.error || (m.role === "user" ? content : rich(content)),
-            m.live && !m.error ? el("span", { class: "blink" }, "█") : null),
+        content || m.error || m.role !== "user" ? el("div", { class: "body" }, m.error || (m.role === "user" ? content : rich(content)),
+            m.live && !m.error ? el("span", { class: "blink" }, "█") : null) : null,
         m.meta ? el("p", { class: "meta" }, m.meta) : null,
         m.role === "assistant" && !m.live && content
             ? el("p", { class: "meta" }, el("button", { class: "link", type: "button", onclick: () => copyText(content, notice) }, "copy"))
@@ -114,9 +250,93 @@ function showChat() {
     log.replaceChildren(...chat.messages.filter((m) => m.role !== "system").map(bubble));
     if (!chat.messages.length) {
         log.append(el("p", { class: "dim wrap" },
-            "ask anything. it runs on donald's PC, so the first reply can take a moment while the model loads."));
+            "ask anything, or tap + to add pictures and files. it runs on donald's PC, so the first reply can take a few minutes while the model loads."));
     }
     window.scrollTo(0, document.body.scrollHeight);
+}
+
+// ---------- pictures and files
+
+function showTray() {
+    tray.hidden = !pending.length;
+    tray.replaceChildren(...pending.map((f) => fileChip(f, () => {
+        pending = pending.filter((p) => p !== f);
+        showTray();
+    })));
+}
+
+async function shrink(file) {
+    // Pictures go as JPEG no bigger than MAX_PIC_SIDE, which is plenty for a model and keeps chats small
+    const img = await createImageBitmap(file);
+    const k = Math.min(1, MAX_PIC_SIDE / Math.max(img.width, img.height));
+    const canvas = el("canvas", { width: Math.round(img.width * k), height: Math.round(img.height * k) });
+    const g = canvas.getContext("2d");
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(img, 0, 0, canvas.width, canvas.height);
+    img.close?.();
+    const url = canvas.toDataURL("image/jpeg", 0.85);
+    return { kind: "image", name: file.name || "picture", url, data: url.slice(url.indexOf(",") + 1) };
+}
+
+async function readText(file) {
+    if (file.size > MAX_TEXT_FILE) throw new Error(`${file.name} is over ${bytes(MAX_TEXT_FILE)}. send a smaller piece of it.`);
+    const buf = await file.arrayBuffer();
+    let text;
+    try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(buf);
+    } catch {
+        text = null;
+    }
+    if (text == null || /\u0000/.test(text.slice(0, 4096))) {
+        throw new Error(`can't read ${file.name}. text, code and pictures work; PDFs and Word files don't yet.`);
+    }
+    return { kind: "file", name: file.name, size: file.size, text };
+}
+
+async function addFiles(list) {
+    for (const file of list) {
+        try {
+            pending.push(file.type.startsWith("image/") ? await shrink(file) : await readText(file));
+        } catch (e) {
+            notice.textContent = e.message || `couldn't open ${file.name}.`;
+        }
+    }
+    showTray();
+    prompt.focus();
+}
+
+$("attach").addEventListener("click", () => picker.click());
+picker.addEventListener("change", () => {
+    addFiles([...picker.files]);
+    picker.value = "";
+});
+prompt.addEventListener("paste", (e) => {
+    const files = [...(e.clipboardData?.files || [])];
+    if (files.length) {
+        e.preventDefault();
+        addFiles(files);
+    }
+});
+document.addEventListener("dragover", (e) => {
+    if (![...e.dataTransfer.types].includes("Files")) return;
+    e.preventDefault();
+    form.classList.add("drop");
+});
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) form.classList.remove("drop"); });
+document.addEventListener("drop", (e) => {
+    if (!e.dataTransfer.files.length) return;
+    e.preventDefault();
+    form.classList.remove("drop");
+    addFiles([...e.dataTransfer.files]);
+});
+
+// What the model reads: files go into the message as text after what you typed
+function forModel(m) {
+    if (m.role === "assistant") return { role: "assistant", content: split(m).content };
+    let content = m.content;
+    for (const f of m.files || []) content += `\n\n--- file: ${f.name} ---\n${f.text}\n--- end of ${f.name} ---`;
+    return m.images?.length ? { role: m.role, content, images: m.images } : { role: m.role, content };
 }
 
 // ---------- talking to the PC
@@ -134,8 +354,9 @@ async function models() {
             return;
         }
         const keep = modelPick.value || localStorage.getItem(LAST_MODEL);
+        for (const m of d.models) vision[m.name] = !!m.vision;
         modelPick.replaceChildren(...d.models.map((m) => el("option", { value: m.name },
-            m.name + (m.params ? ` ${m.params}` : "") + (d.loaded.includes(m.name) ? " *" : ""))));
+            m.name + (m.params ? ` ${m.params}` : "") + (m.vision ? " [sees]" : "") + (d.loaded.includes(m.name) ? " *" : ""))));
         const names = d.models.map((m) => m.name);
         modelPick.value = chat?.model && names.includes(chat.model) ? chat.model : names.includes(keep) ? keep : d.default;
         state.textContent = d.loaded.includes(modelPick.value) ? "warm" : "ready";
@@ -147,12 +368,76 @@ async function models() {
     }
 }
 
+// Reads one streamed reply from the console. onPart gets each piece; returns Ollama's last line.
+async function stream(body, signal, onPart) {
+    const r = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Elu": "1" },
+        body: JSON.stringify(body),
+        signal,
+    });
+    if (!r.ok) {
+        const d = await r.json().catch(() => ({}));
+        if (r.status === 401) location.href = "/";
+        throw new Error(d.error || `the PC said ${r.status}.`);
+    }
+    const reader = r.body.getReader(), dec = new TextDecoder();
+    let buf = "", last = null;
+    for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let cut;
+        while ((cut = buf.indexOf("\n\n")) >= 0) {
+            const line = buf.slice(0, cut);
+            buf = buf.slice(cut + 2);
+            if (line.startsWith(": loading")) onPart(null, "loading");   // big models take minutes from disk
+            if (!line.startsWith("data: ")) continue;
+            const d = JSON.parse(line.slice(6));
+            if (d.error) throw new Error(d.error);  // the console has already worded it
+            onPart(d);
+            if (d.done) last = d;
+        }
+    }
+    return last;
+}
+
+// After the first answer, the model names the chat in a few words
+async function nameChat(c) {
+    const first = c.messages.find((m) => m.role === "user");
+    const answer = c.messages.find((m) => m.role === "assistant" && !m.error);
+    if (!first || !answer || c.titled) return;
+    c.titled = true;
+    const ask = "Write a title of 2 to 5 words that sums up this chat. Reply with the title only, no quotes.\n\n" +
+        `User: ${(first.content || (first.files || []).map((f) => f.name).join(", ") || "a picture").slice(0, 1500)}\n\n` +
+        `Assistant: ${split(answer).content.slice(0, 1500)}`;
+    let text = "";
+    try {
+        await stream({ model: c.model, think: false, messages: [{ role: "user", content: ask }] }, undefined,
+            (d) => { text += d?.message?.content || ""; });
+    } catch {
+        return;
+    }
+    text = split({ content: text }).content.split("\n").find((l) => l.trim()) || "";
+    text = text.replace(/^(title:\s*)/i, "").replace(/^["'*#\s]+|["'*.\s]+$/g, "").slice(0, 48);
+    if (text) {
+        c.title = text;
+        save();
+    }
+}
+
 async function ask(text) {
     if (!modelPick.value) return void (notice.textContent = "no model to talk to yet.");
+    const pics = pending.filter((f) => f.kind === "image"), files = pending.filter((f) => f.kind === "file");
     notice.textContent = "";
+    pending = [];
+    showTray();
     chat.model = modelPick.value;
-    if (!chat.title) chat.title = text.replace(/\s+/g, " ").slice(0, 40);
-    chat.messages.push({ role: "user", content: text });
+    if (!chat.title) chat.title = (text || files[0]?.name || "picture").replace(/\s+/g, " ").slice(0, 40);
+    const mine = { role: "user", content: text };
+    if (pics.length) mine.images = pics.map((p) => p.data);
+    if (files.length) mine.files = files.map(({ name, size, text: t }) => ({ name, size, text: t }));
+    chat.messages.push(mine);
     const reply = { role: "assistant", model: chat.model, content: "", thinking: "", live: true };
     chat.messages.push(reply);
     chat.updated = Date.now();
@@ -179,45 +464,18 @@ async function ask(text) {
     };
     const started = performance.now();
     try {
-        const history = chat.messages.slice(0, -1).filter((m) => !m.error)
-            .map((m) => ({ role: m.role, content: m.role === "assistant" ? split(m).content : m.content }));
-        const r = await fetch("/api/chat", {
-            method: "POST",
-            headers: { "Content-Type": "application/json", "X-Elu": "1" },
-            body: JSON.stringify({ model: chat.model, messages: history }),
-            signal: running.signal,
+        const history = chat.messages.slice(0, -1).filter((m) => !m.error).map(forModel);
+        const d = await stream({ model: chat.model, messages: history }, running.signal, (d, loading) => {
+            if (loading) return void (state.textContent = "loading model");
+            reply.content += d.message?.content || "";
+            reply.thinking += d.message?.thinking || "";
+            if (reply.content || reply.thinking) state.textContent = "talking";
+            redraw();
         });
-        if (!r.ok) {
-            const d = await r.json().catch(() => ({}));
-            if (r.status === 401) location.href = "/";
-            throw new Error(d.error || `the PC said ${r.status}.`);
-        }
-        const reader = r.body.getReader(), dec = new TextDecoder();
-        let buf = "";
-        for (;;) {
-            const { value, done } = await reader.read();
-            if (done) break;
-            buf += dec.decode(value, { stream: true });
-            let cut;
-            while ((cut = buf.indexOf("\n\n")) >= 0) {
-                const line = buf.slice(0, cut);
-                buf = buf.slice(cut + 2);
-                if (line.startsWith(": loading")) state.textContent = "loading model";  // big models take minutes from disk
-                if (!line.startsWith("data: ")) continue;
-                const d = JSON.parse(line.slice(6));
-                if (d.error) throw new Error(d.error);  // the console has already worded it
-                if (d.message) {
-                    reply.content += d.message.content || "";
-                    reply.thinking += d.message.thinking || "";
-                    if (reply.content || reply.thinking) state.textContent = "talking";
-                }
-                if (d.done) {
-                    const secs = (d.eval_duration || 0) / 1e9;
-                    reply.meta = `${d.eval_count || 0} tokens` + (secs ? `, ${(d.eval_count / secs).toFixed(1)}/s` : "") +
-                        `, ${((performance.now() - started) / 1000).toFixed(1)}s`;
-                }
-                redraw();
-            }
+        if (d) {
+            const secs = (d.eval_duration || 0) / 1e9;
+            reply.meta = `${d.eval_count || 0} tokens` + (secs ? `, ${(d.eval_count / secs).toFixed(1)}/s` : "") +
+                `, ${((performance.now() - started) / 1000).toFixed(1)}s`;
         }
     } catch (e) {
         if (e.name === "AbortError") reply.meta = "stopped.";
@@ -233,15 +491,19 @@ async function ask(text) {
         state.textContent = "warm";
         state.className = "green";
     }
+    if (!reply.error && !chat.titled) nameChat(chat);
 }
 
 // ---------- controls
 
-$("ask").addEventListener("submit", (e) => {
+form.addEventListener("submit", (e) => {
     e.preventDefault();
     if (running) return running.abort();
     const text = prompt.value.trim();
-    if (!text) return;
+    if (!text && !pending.length) return;
+    if (pending.some((f) => f.kind === "image") && !vision[modelPick.value]) {
+        return void (notice.textContent = `${modelPick.value} can't see pictures. pick a model marked [sees], or remove the picture.`);
+    }
     prompt.value = "";
     grow();
     ask(text);
@@ -249,7 +511,7 @@ $("ask").addEventListener("submit", (e) => {
 prompt.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !touch && !e.isComposing) {
         e.preventDefault();
-        $("ask").requestSubmit();
+        form.requestSubmit();
     }
 });
 function grow() {
@@ -263,15 +525,9 @@ $("new-key").addEventListener("click", (e) => { e.preventDefault(); newChat(); }
 $("del").addEventListener("click", () => {
     if (running || !chat.messages.length || !confirm("delete this chat?")) return;
     chats = chats.filter((c) => c !== chat);
-    save();
     chat = chats[0] || null;
-    chat ? showChat() : newChat();
-});
-chatPick.addEventListener("change", () => {
-    if (running) return listChats();
-    chat = chats.find((c) => c.id === chatPick.value) || chat;
     save();
-    showChat();
+    chat ? showChat() : newChat();
 });
 modelPick.addEventListener("change", () => {
     localStorage.setItem(LAST_MODEL, modelPick.value);
@@ -279,5 +535,10 @@ modelPick.addEventListener("change", () => {
 });
 
 startClock();
-chat = chats.find((c) => c.id === localStorage.getItem(CURRENT)) || null;
-models().then(() => (chat ? showChat() : newChat()));
+setInterval(listChats, 60 * 1000);   // "today" turns into "yesterday", and old chats slide into the archive
+(async () => {
+    chats = await load();
+    chat = chats.find((c) => c.id === localStorage.getItem(CURRENT)) || null;
+    await models();
+    chat ? showChat() : newChat();
+})();

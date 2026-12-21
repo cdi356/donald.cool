@@ -52,7 +52,7 @@ LOCAL_KEY_PATH = DATA / "local.key"
 COOKIE = "elu"
 PLAY_COOKIE = "elu_play"
 AI_COOKIE = "elu_ai"
-AI_MAX_BODY = 4 * 1024 * 1024  # a long chat with its whole history
+AI_MAX_BODY = 32 * 1024 * 1024  # a long chat with its whole history, pictures and files included
 PLAY_PASS = "/__elu/pass"  # the one path the console keeps for itself on the game's address
 PBKDF2_ITERS = 600_000
 TOKEN_RE = r"[A-Za-z0-9_-]{8,32}"
@@ -1419,7 +1419,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"error": "Ollama isn't answering on the PC. Start Ollama, then try again."}, 503)
         models = [{"name": m.get("name"), "size": m.get("size"),
                    "params": (m.get("details") or {}).get("parameter_size", ""),
-                   "family": (m.get("details") or {}).get("family", "")} for m in tags if m.get("name")]
+                   "family": (m.get("details") or {}).get("family", ""),
+                   "vision": self.ai_sees(m.get("name"))} for m in tags if m.get("name")]
         models.sort(key=lambda m: m["name"])
         names = [m["name"] for m in models]
         want = str(cfg.get("ai_model") or "")
@@ -1427,15 +1428,34 @@ class Handler(BaseHTTPRequestHandler):
         self.json({"name": cfg["name"], "models": models, "default": default, "loaded": loaded,
                    "system": bool(cfg.get("ai_system"))})
 
+    def ai_sees(self, name):
+        """Whether a model can look at images, asked of Ollama once per model and remembered."""
+        seen = self.app.__dict__.setdefault("ai_vision", {})
+        if name not in seen:
+            try:
+                with self.ollama("/api/show", {"model": name}, timeout=5) as r:
+                    seen[name] = "vision" in (json.load(r).get("capabilities") or [])
+            except (OSError, ValueError):
+                return False
+        return seen[name]
+
     def ai_chat(self):
         n = int(self.headers.get("Content-Length") or 0)
         if n > AI_MAX_BODY:
-            return self.json({"error": "this chat is too long. start a new one."}, 413)
+            return self.json({"error": "that's too much to send at once. try smaller files, or start a new chat."}, 413)
         try:
             data = json.loads(self.rfile.read(n) or b"{}")
             model = str(data.get("model") or "")
-            messages = [{"role": str(m["role"]), "content": str(m["content"])} for m in data.get("messages") or []]
-        except (ValueError, TypeError, KeyError):
+            messages = []
+            for m in data.get("messages") or []:
+                msg = {"role": str(m["role"]), "content": str(m["content"])}
+                images = m.get("images") or []
+                if not isinstance(images, list) or not all(isinstance(i, str) and re.fullmatch(r"[A-Za-z0-9+/=]+", i) for i in images):
+                    raise ValueError("images must be base64 text")
+                if images:
+                    msg["images"] = images
+                messages.append(msg)
+        except (ValueError, TypeError, KeyError, AttributeError):
             return self.json({"error": "bad request"}, 400)
         if not model or not messages or any(m["role"] not in ("user", "assistant", "system") for m in messages):
             return self.json({"error": "bad request"}, 400)
