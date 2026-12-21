@@ -602,9 +602,9 @@ $("del").addEventListener("click", () => {
     save();
     chat ? showChat() : newChat();
 });
-// Thinking is on unless you switch it off; the thought stays folded so it never fills the chat
+// Speed first: thinking is off unless you switch it on (a thought adds 20-50 s on this PC); it stays folded
 const THINK = "elu-ai-think";
-const thinkOn = () => localStorage.getItem(THINK) !== "0";
+const thinkOn = () => localStorage.getItem(THINK) === "1";
 const thinkBtn = $("think");
 function showThink() {
     thinkBtn.textContent = `think: ${thinkOn() ? "on" : "off"}`;
