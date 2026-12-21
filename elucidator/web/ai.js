@@ -602,9 +602,9 @@ $("del").addEventListener("click", () => {
     save();
     chat ? showChat() : newChat();
 });
-// Thinking out loud makes replies far slower on this PC, so it's off unless you switch it on
+// Thinking is on unless you switch it off; the thought stays folded so it never fills the chat
 const THINK = "elu-ai-think";
-const thinkOn = () => localStorage.getItem(THINK) === "1";
+const thinkOn = () => localStorage.getItem(THINK) !== "0";
 const thinkBtn = $("think");
 function showThink() {
     thinkBtn.textContent = `think: ${thinkOn() ? "on" : "off"}`;
