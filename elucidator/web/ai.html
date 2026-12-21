@@ -10,19 +10,28 @@
 </head>
 <body class="ai">
 
+<aside id="side" aria-label="Chats">
+    <button class="btn" id="new" type="button">+ new chat</button>
+    <nav id="recent" class="chatlist" aria-label="Recent chats"></nav>
+    <details id="archive">
+        <summary>archive <span id="archive-count"></span></summary>
+        <p class="dim hint">chats left alone for 7 days</p>
+        <nav id="archived" class="chatlist" aria-label="Archived chats"></nav>
+    </details>
+</aside>
+<div id="shade" hidden></div>
+
 <header class="status">
     <label>P<input id="page" value="470" disabled aria-label="Page number"></label>
     <a href="https://pc.donald.cool">elucidator</a>
     <span id="clock"></span>
 </header>
 
-<h2>ai <small id="state">…</small></h2>
+<h2><button class="link" id="menu" type="button" aria-controls="side" aria-expanded="false">&#9776;</button> ai <small id="state">&hellip;</small></h2>
 
 <div class="ai-bar">
     <label class="field"><span>model</span><select id="model" aria-label="Model"></select></label>
-    <label class="field"><span>chat</span><select id="chats" aria-label="Saved chats"></select></label>
     <p class="controls">
-        <button class="link" id="new" type="button">+ new chat</button>
         <button class="link" id="del" type="button">delete this chat</button>
     </p>
 </div>
@@ -30,8 +39,13 @@
 <main id="log" aria-live="polite"></main>
 
 <form id="ask" class="ask">
-    <textarea id="prompt" rows="2" placeholder="ask elucidator…" aria-label="Message" enterkeyhint="send"></textarea>
-    <button class="btn" id="send">send</button>
+    <div id="tray" class="tray" hidden></div>
+    <div class="ask-row">
+        <button class="link" id="attach" type="button" title="attach pictures or files" aria-label="Attach pictures or files">+</button>
+        <input id="files" type="file" multiple hidden>
+        <textarea id="prompt" rows="2" placeholder="ask elucidator&hellip;" aria-label="Message" enterkeyhint="send"></textarea>
+        <button class="btn" id="send">send</button>
+    </div>
 </form>
 
 <p id="notice" role="status"></p>
