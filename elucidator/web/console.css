@@ -156,6 +156,14 @@ body.ai { padding-top: 0; }
 .msg .pics img { max-height: 10em; max-width: 100%; border: 2px solid #00f; }
 .msg .tray { margin: .2em 0; }
 
+/* files the model made */
+.msg .prose + .made, .msg .made + .prose, .msg .made + .made { margin-top: .5em; }
+.made { white-space: normal; background: #002; border-left: 1ch solid #0f0; padding: .2em 1ch; }
+.made-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1ch; }
+.made-row .name { color: #ff0; overflow-wrap: anywhere; min-width: 0; }
+.made-row .btn { margin: .2em 0 .2em auto; }
+.msg .made pre { max-height: 60vh; overflow: auto; border-top: 2px solid #00f; }
+
 /* the chat list: a column on the left on wide screens, a drawer you swipe open on phones */
 #menu { color: #ff0; }
 #menu:hover, #menu:focus-visible { background: #ff0; color: #000; }
