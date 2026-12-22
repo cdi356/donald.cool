@@ -10,6 +10,7 @@
   "ollama_url": "http://127.0.0.1:11434",
   "ai_model": "",
   "ai_system": "",
+  "ai_files": true,
   "ai_guests": true,
   "ai_guest_model": "",
   "roots": {

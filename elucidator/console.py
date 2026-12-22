@@ -35,6 +35,8 @@ from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+import aifiles
+
 try:
     import psutil
 except ImportError:
@@ -47,6 +49,7 @@ CONFIG_PATH = HERE / "config.json"
 SHARES_PATH = DATA / "shares.json"
 INVITES_PATH = DATA / "invites.json"
 AI_INVITES_PATH = DATA / "ai-invites.json"
+AI_FILES_PATH = DATA / "ai-files.json"
 ACTIVITY_PATH = DATA / "activity.jsonl"
 LOCAL_KEY_PATH = DATA / "local.key"
 
@@ -77,6 +80,7 @@ DEFAULTS = {
     "ollama_url": "http://127.0.0.1:11434",  # Ollama on this PC; it stays private, the console talks to it
     "ai_model": "",  # model the chat page starts on; blank means the first one Ollama lists
     "ai_system": "",  # optional system prompt for every new chat
+    "ai_files": True,  # the AI can make files for you: saved in "ai files" in the shared folder. never for friends
     "ai_guests": True,  # friends with an invite can chat; page 480 switches this
     "ai_guest_model": "",  # the one model friends get; blank means ai_preload, then ai_model, then the first
     "ai_preload": "",  # model to keep loaded while nobody is at the PC, so chats answer at once; blank = off
@@ -1028,6 +1032,7 @@ class App:
         self.shares = Shares()
         self.invites = Invites(INVITES_PATH)
         self.ai_invites = Invites(AI_INVITES_PATH, length=8)  # these can last forever, so longer than the sim's
+        self.ai_files = aifiles.AiFiles(AI_FILES_PATH, load_json, save_json)
         self.ai_code_flood = Limiter(tries=300)  # wrong ai codes from everyone together
         self.ai_turn = threading.Lock()  # friends' chats take turns, one reply at a time
         self.ai_owner_chats = 0          # donald's replies in progress; friends wait for these too
@@ -1726,7 +1731,7 @@ class Handler(BaseHTTPRequestHandler):
         if not role:
             if get and path == "/":
                 return self.static("ai-locked.html")
-            if get and not path.startswith("/api/"):
+            if get and not path.startswith(("/api/", "/files")):  # a download must fail, not save the login page
                 return self.redirect("/")
             return self.json({"error": "log in first"}, 401)
         if get and path == "/":
@@ -1741,6 +1746,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.ai_chat(guest)
         if post and path == "/api/warm":
             return self.ai_warm(guest)
+        m = re.fullmatch(r"/files/([A-Za-z0-9_-]{16})", path)
+        if m and get and not guest:
+            return self.ai_file(m.group(1))
+        if get and path == "/files.zip" and not guest:
+            return self.ai_files_zip(query.get("ids", ""))
+        if post and path == "/api/chat-name" and not guest:
+            return self.ai_chat_name()
         if post and path == "/api/logout":
             return self.json({"ok": True}, extra={"Set-Cookie": f"{AI_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"})
         return self.json({"error": "not found"}, 404)
@@ -1776,7 +1788,8 @@ class Handler(BaseHTTPRequestHandler):
         want = str(cfg.get("ai_model") or "")
         default = want if want in names else next((n for n in names if n.split(":")[0] == want), names[0] if names else "")
         self.json({"name": cfg["name"], "models": models, "default": default, "loaded": loaded,
-                   "system": bool(cfg.get("ai_system")), "guest": bool(guest)})
+                   "system": bool(cfg.get("ai_system")), "guest": bool(guest),
+                   "files": bool(not guest and self.app.ai_files.base(cfg))})
 
     def ai_sees(self, name):
         """Whether a model can look at images, asked of Ollama once per model and remembered."""
@@ -1844,6 +1857,12 @@ class Handler(BaseHTTPRequestHandler):
         if not model or not messages or any(m["role"] not in ("user", "assistant", "system") for m in messages):
             return self.json({"error": "bad request"}, 400)
         system = str(self.app.cfg.get("ai_system") or "")
+        files = None
+        chat = aifiles.chat_info(data)
+        if chat and not guest and not data.get("naming") and self.app.ai_files.base(self.app.cfg):
+            saved = lambda f: self.app.activity.add("ai-file", name=f["name"], **self.where())
+            files = aifiles.Collector(self.app.ai_files, self.app.cfg, chat, saved)
+            system = f"{system}\n\n{aifiles.HOWTO}".strip()
         if system and messages[0]["role"] != "system":
             messages.insert(0, {"role": "system", "content": system})
         payload = {"model": model, "messages": messages, "stream": True}
@@ -1870,7 +1889,7 @@ class Handler(BaseHTTPRequestHandler):
             with self.app.ai_count:
                 self.app.ai_owner_chats += 1
             try:
-                return self.ai_stream(payload)
+                return self.ai_stream(payload, files=files)
             finally:
                 with self.app.ai_count:
                     self.app.ai_owner_chats -= 1
@@ -1901,7 +1920,50 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             return False
 
-    def ai_stream(self, payload, guest=None):
+    def ai_file(self, key):
+        """A file the AI made, always as a download: it never opens as a page on this address."""
+        found = self.app.ai_files.find(self.app.cfg, key)
+        if not found:
+            return self.send(404, b"that file isn't on the PC any more.")
+        self.send_file(*found)
+
+    def ai_files_zip(self, ids):
+        """Every file from one reply, under their own names."""
+        found = [f for f in (self.app.ai_files.find(self.app.cfg, k) for k in ids.split(",")[:aifiles.MAX_FILES]) if f]
+        if not found:
+            return self.send(404, b"those files aren't on the PC any more.")
+        entries, used = [], set()
+        for path, name in found:
+            stem, dot, ext = name.rpartition(".")
+            arc, n = name, 2
+            while arc.lower() in used:
+                arc, n = (f"{stem} ({n}).{ext}" if stem else f"{name} ({n})"), n + 1
+            used.add(arc.lower())
+            entries.append((path, arc))
+        self.send_zip(f"{found[0][0].parent.name}.zip", entries)
+
+    def ai_chat_name(self):
+        """The chat got a name, or a new one: its folder of files is renamed to match."""
+        try:
+            chat = aifiles.chat_info(self.body())
+        except ValueError:
+            chat = None
+        if not chat:
+            return self.json({"error": "bad request"}, 400)
+        self.app.ai_files.rename(self.app.cfg, chat)
+        self.json({"ok": True})
+
+    @staticmethod
+    def ai_new_files(files, line):
+        """Files finished by this line of the reply, as events for the page."""
+        try:
+            d = json.loads(line)
+            made = files.feed((d.get("message") or {}).get("content") or "", bool(d.get("done")))
+        except (ValueError, AttributeError):
+            return []
+        return [b"data: " + json.dumps({"file": f}).encode() + b"\n\n" for f in made]
+
+    def ai_stream(self, payload, guest=None, files=None):
         model, opened = payload["model"], {}
 
         def connect():
@@ -1950,6 +2012,9 @@ class Handler(BaseHTTPRequestHandler):
                         except (ValueError, KeyError, TypeError):
                             pass
                     if line:
+                        # files go first: the page stops caring after the line that says done
+                        for event in self.ai_new_files(files, line) if files else ():
+                            self.wfile.write(event)
                         self.wfile.write(b"data: " + line + b"\n\n")
                         self.wfile.flush()
         except OSError:

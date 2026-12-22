@@ -101,6 +101,18 @@ console password, and friends get in with an invite you make on page 480.
 - **The desk helper** (`desk.py`, the "Elucidator Desk" task, started when you sign in) is how the console
   knows you're at the PC: the console runs in Windows' background session, which can't see your mouse and
   keyboard. It writes `data/desk.json` every 15 seconds. Without it, the console treats the PC as unattended.
+- **Files the model makes:** ask for a script, a web page, a spreadsheet (.csv) or any other text file, and it
+  comes back attached to the reply with a **download** button. Several at once also get **download all (.zip)**.
+  - They're kept on the PC in the shared folder, one folder per chat, named after the chat and the day of its
+    first file: `Share/ai files/snake game 2026-12-22/snake.html`. Renaming the chat renames the folder. Deleting the
+    chat keeps the files. A new version of a file gets a number, `snake (2).html`; nothing is overwritten.
+  - "The shared folder" is the root called `share`, or the first one in `roots`. `"ai_files": false` turns this off.
+  - Only you can use this. Friends' chats can't save anything on the PC.
+  - The console never runs or opens these files. It only saves text, refuses programs, installers, shortcuts and
+    similar types, and keeps names inside the chat's folder. Anything Windows could run on a double-click
+    (`.bat`, `.ps1`, `.js`, `.py`, and any type it doesn't know) has `.txt` added on the PC, so it opens in
+    Notepad. The download has the real name.
+  - It can't tell whether a script does what the model says. Read one before you run it.
 - **Friends:** page 480 makes an invite that lasts a day, a week, a month, or until you end it. Send the link, or
   the code (like `ABCD-EFGH`) to type at ai.donald.cool; capitals and the dash don't matter. It opens the chat
   and nothing else. Make one per friend: anyone who has it can use it. **end now** locks that
@@ -195,6 +207,7 @@ Steps 1–3 work either way.
 
 ```
 console.py          the server, stdlib + psutil
+aifiles.py          finds, checks and saves the files the AI chat makes
 setup.ps1           one-time Windows setup
 config.example.json what config.json looks like
 web/                the pages (teletext style, no frameworks)

@@ -15,6 +15,7 @@ let chats = [];
 let chat = null;          // the chat on screen
 let running = null;       // AbortController while a reply streams in
 let pending = [];         // pictures and files waiting to go with the next message
+let makesFiles = false;   // the PC saves files the model writes (never for friends)
 const vision = {};        // model name -> can it see pictures
 const touch = matchMedia("(pointer: coarse)").matches;
 const wide = matchMedia("(min-width: 1100px)");
@@ -57,7 +58,7 @@ function store() {
     chats.sort((a, b) => b.updated - a.updated);
     if (chat) localStorage.setItem(CURRENT, chat.id);
     const copy = chats.map(({ id, title, titled, model, messages, created, updated }) =>
-        ({ id, title, titled, model, created, updated, messages: messages.map(({ live, showThought, ...m }) => m) }));
+        ({ id, title, titled, model, created, updated, messages: messages.map(({ live, showThought, shown, ...m }) => m) }));
     saving = saving.then(async () => {
         try {
             const d = await db();
@@ -149,6 +150,7 @@ titleBox.addEventListener("blur", () => {
         c.title = text;
         c.titled = true;   // the model leaves a name you picked alone
         store();
+        nameFolder(c);
         // Only the words change in the list: rebuilding it here would swallow the click that took the cursor away
         const row = side.querySelector(".chat.on");
         if (row) {
@@ -280,6 +282,64 @@ function split(m) {
     return { thinking, content };
 }
 
+// Splits a reply into prose and the files the model wrote: <file name="game.py"> ... </file>.
+// aifiles.py on the PC finds files by the same rules, so the nth file here is the nth one it saved.
+function pieces(content) {
+    const out = [];
+    let prose = [], file = null;
+    const flush = () => {
+        const text = prose.join("\n").replace(/^\n+|\n+$/g, "");
+        if (text) out.push({ text });
+        prose = [];
+    };
+    for (let line of content.split("\n")) {
+        if (!file) {
+            const m = line.match(/^\s*<file\s+name=(["'])(.{1,200}?)\1\s*>([^]*)$/);
+            if (!m) { prose.push(line); continue; }
+            flush();
+            file = { file: m[2], lines: [], open: true };
+            out.push(file);
+            line = m[3];
+            if (!line.trim()) continue;
+        }
+        const body = line.trimEnd(), last = body.endsWith("</file>");
+        if (last) line = body.slice(0, -"</file>".length);
+        if (line || !last) file.lines.push(line);
+        if (last) {
+            file.open = false;
+            file = null;
+        }
+    }
+    flush();
+    return out;
+}
+
+// One file in a reply: its name, a download button, and what's in it folded underneath
+function attachment(p, made, m, n) {
+    let text = p.lines.join("\n");
+    const fenced = text.match(/^\s*```[^\n`]*\n([^]*?)\n?```\s*$/);   // the PC takes these off too
+    if (fenced && !/^```/m.test(fenced[1])) text = fenced[1];
+    const status = made?.id ? el("a", { class: "btn", href: `/files/${made.id}`, download: made.name }, "download")
+        : made?.error ? el("span", { class: "red" }, `not saved: ${made.error}`)
+        : p.open && m.live ? el("span", { class: "yellow" }, "writing", el("span", { class: "blink" }, "█"))
+        : el("span", { class: "red" }, p.open ? "cut off before it was finished, so it wasn't saved" : "not saved");
+    const shown = (m.shown ??= {});
+    return el("div", { class: "made" },
+        el("div", { class: "made-row" },
+            el("span", { class: "name" }, made?.name || p.file),
+            el("span", { class: "dim" }, bytes(made?.size ?? new Blob([text]).size)),
+            status),
+        el("details", { open: shown[n], ontoggle: (e) => { shown[n] = e.target.open; } },
+            el("summary", {}, "look inside"),
+            el("pre", {}, el("code", {}, text)),
+            el("button", { class: "link", type: "button", onclick: () => copyText(text, notice) }, "copy this file")));
+}
+
+function replyBody(m, content) {
+    let n = 0;
+    return pieces(content).map((p) => (p.text != null ? el("div", { class: "prose" }, rich(p.text)) : attachment(p, m.made?.[n], m, n++)));
+}
+
 function fileChip(f, remove) {
     return el("span", { class: "chip" },
         f.kind === "image" ? el("img", { src: f.url, alt: "" }) : null,
@@ -291,6 +351,7 @@ function fileChip(f, remove) {
 function bubble(m) {
     const who = m.role === "user" ? "you" : (m.model || "elucidator");
     const { thinking, content } = m.role === "user" ? { thinking: "", content: m.content } : split(m);
+    const ids = (m.made || []).filter((f) => f.id).map((f) => f.id);
     const box = el("div", { class: `msg ${m.role}${m.error ? " error" : ""}` },
         el("p", { class: "who" }, who),
         m.images?.length ? el("div", { class: "pics" }, m.images.map((b) => el("img", { src: `data:image/jpeg;base64,${b}`, alt: "picture you sent" }))) : null,
@@ -298,8 +359,9 @@ function bubble(m) {
         thinking ? el("details", { open: m.showThought, ontoggle: (e) => { m.showThought = e.target.open; } }, el("summary", {}, (m.live && !content ? "thinking… " : "thought ") +
             `(${thinking.trim().split(/\s+/).length} words, tap to read)`),
             el("div", {}, thinking.trim())) : null,
-        content || m.error || m.role !== "user" ? el("div", { class: "body" }, m.error || (m.role === "user" ? content : rich(content)),
+        content || m.error || m.role !== "user" ? el("div", { class: "body" }, m.error || (m.role === "user" ? content : m.makes ? replyBody(m, content) : rich(content)),
             m.live && !m.error ? el("span", { class: "blink" }, "█") : null) : null,
+        ids.length > 1 && !m.live ? el("p", {}, el("a", { class: "btn", href: `/files.zip?ids=${ids.join(",")}`, download: "" }, "download all (.zip)")) : null,
         m.meta ? el("p", { class: "meta" }, m.meta) : null,
         m.role === "assistant" && !m.live && content
             ? el("p", { class: "meta" }, el("button", { class: "link", type: "button", onclick: () => copyText(content, notice) }, "copy"))
@@ -417,6 +479,7 @@ async function models() {
         if (r.status === 401) return void (location.href = "/");
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || "the PC isn't answering.");
+        makesFiles = !!d.files;
         if (d.guest) {   // a friend: no links to the console, and speed first
             document.querySelectorAll(".owner").forEach((a) => { a.hidden = true; });
             $("home").href = "https://donald.cool";
@@ -500,7 +563,15 @@ async function nameChat(c) {
     if (text && c.title === before) {   // unless you renamed it meanwhile
         c.title = text;
         save();
+        nameFolder(c);
     }
+}
+
+// Files the AI made are kept on the PC in a folder named after the chat, so tell it the new name
+function nameFolder(c) {
+    if (!c.messages.some((m) => m.made?.length)) return;
+    fetch("/api/chat-name", { method: "POST", headers: { "Content-Type": "application/json", "X-Elu": "1" },
+        body: JSON.stringify({ chat: { id: c.id, title: c.title } }) }).catch(() => { /* the folder keeps its old name */ });
 }
 
 const wait = (ms, signal) => new Promise((ok, fail) => {
@@ -575,7 +646,7 @@ function retry() {
 }
 
 async function answer() {
-    const reply = { role: "assistant", model: chat.model, content: "", thinking: "", live: true };
+    const reply = { role: "assistant", model: chat.model, content: "", thinking: "", live: true, makes: makesFiles };
     chat.messages.push(reply);
     chat.updated = Date.now();
     save();
@@ -609,8 +680,12 @@ async function answer() {
         reply.meta = "";
         started = performance.now();
         const history = chat.messages.slice(0, -1).filter((m) => !m.error).map(forModel);
-        const d = await stream({ model: chat.model, messages: history, think: thinkOn() }, running.signal, (d, loading) => {
+        const d = await stream({ model: chat.model, messages: history, think: thinkOn(), chat: { id: chat.id, title: title(chat) } }, running.signal, (d, loading) => {
             if (loading) return void (state.textContent = loading === "queued" ? "waiting your turn" : "loading model");
+            if (d.file) {
+                (reply.made ??= []).push(d.file);
+                return redraw();
+            }
             reply.content += d.message?.content || "";
             reply.thinking += d.message?.thinking || "";
             if (reply.content || reply.thinking) state.textContent = "talking";
@@ -620,7 +695,8 @@ async function answer() {
             const secs = (d.eval_duration || 0) / 1e9;
             reply.meta = `${d.eval_count || 0} tokens` + (secs ? `, ${(d.eval_count / secs).toFixed(1)}/s` : "") +
                 `, ${((performance.now() - started) / 1000).toFixed(1)}s` +
-                (d.done_reason === "length" ? ". it hit the length limit: say \"go on\" for more" : "");
+                (d.done_reason === "length" ? (pieces(split(reply).content).at(-1)?.open ? ". it hit the length limit: ask for a shorter file, or split it up"
+                    : ". it hit the length limit: say \"go on\" for more") : "");
         }
     } catch (e) {
         if (e.name === "AbortError") reply.meta = "stopped.";
