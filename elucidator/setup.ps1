@@ -80,6 +80,20 @@ try {
     Write-Host "   console didn't answer. check $here\data\console.log" -ForegroundColor Red
 }
 
+# ---------------------------------------------------------------- desk helper
+Step "Start the desk helper when you sign in"
+# The console runs in Windows' background session, which can't see your mouse and keyboard or open
+# tray apps. desk.py runs in your own session: it tells the console when you're at the PC, and keeps Ollama started.
+$desk = "Elucidator Desk"
+$deskAction = New-ScheduledTaskAction -Execute $pythonw -Argument "`"$here\desk.py`"" -WorkingDirectory $here
+$atLogon = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
+$deskWatchdog = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 5)
+$deskPrincipal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName $desk -Action $deskAction -Trigger $atLogon, $deskWatchdog `
+    -Principal $deskPrincipal -Settings $settings -Force | Out-Null
+Start-ScheduledTask -TaskName $desk
+Ok "desk helper is running"
+
 # ---------------------------------------------------------------- stay awake
 Step "Keep the PC awake when plugged in"
 powercfg /change standby-timeout-ac 0
