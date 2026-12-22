@@ -5,7 +5,7 @@
 const $ = (id) => document.getElementById(id);
 const log = $("log"), prompt = $("prompt"), send = $("send"), notice = $("notice");
 const modelPick = $("model"), state = $("state"), side = $("side"), shade = $("shade"), menu = $("menu");
-const tray = $("tray"), picker = $("files"), form = $("ask");
+const tray = $("tray"), picker = $("files"), form = $("ask"), titleBox = $("title");
 
 const OLD_STORE = "elu-ai-chats", CURRENT = "elu-ai-current", LAST_MODEL = "elu-ai-model";
 const DAY = 86400000, ARCHIVE_AFTER = 7 * DAY;
@@ -49,6 +49,11 @@ async function load() {
 
 let saving = Promise.resolve();
 function save() {
+    store();
+    listChats();
+}
+
+function store() {
     chats.sort((a, b) => b.updated - a.updated);
     if (chat) localStorage.setItem(CURRENT, chat.id);
     const copy = chats.map(({ id, title, titled, model, messages, created, updated }) =>
@@ -67,7 +72,6 @@ function save() {
             notice.textContent = "couldn't save chats in this browser.";
         }
     });
-    listChats();
 }
 
 function newChat() {
@@ -100,6 +104,9 @@ function item(c) {
             el("span", { class: "t" }, title(c)),
             el("span", { class: "d" }, when(c.updated))),
         chats.includes(c)   // a new chat with nothing in it has nothing to delete
+            ? el("button", { class: "link", type: "button", "aria-label": `rename ${title(c)}`, onclick: () => rename(c) }, "rename")
+            : null,
+        chats.includes(c)
             ? el("button", { class: "link red", type: "button", "aria-label": `delete ${title(c)}`, onclick: () => remove(c) }, "delete")
             : null);
 }
@@ -114,7 +121,52 @@ function remove(c) {
     chat ? showChat() : newChat();
 }
 
+// ---------- the chat's title, in the bar at the top: click it and type. Enter or clicking away keeps it, Escape doesn't
+
+let editing = null;   // { chat, was } while the title has the cursor
+
+function showTitle() {
+    if (editing?.chat === chat) return;   // don't pull the text out from under someone typing
+    if (editing) titleBox.blur();         // another chat came up: keep what was typed for the last one
+    titleBox.value = chat?.title || "";
+}
+
+function rename(c) {
+    if (running && c !== chat) return void (notice.textContent = "stop the reply first, then rename the other chat.");
+    if (c !== chat) pick(c);
+    closeSide();
+    titleBox.focus();
+    titleBox.select();
+}
+
+titleBox.addEventListener("focus", () => { editing = { chat, was: titleBox.value }; });
+titleBox.addEventListener("blur", () => {
+    if (!editing) return;
+    const { chat: c, was } = editing;
+    editing = null;
+    const text = titleBox.value.trim().replace(/\s+/g, " ");
+    if (text && text !== was) {
+        c.title = text;
+        c.titled = true;   // the model leaves a name you picked alone
+        store();
+        // Only the words change in the list: rebuilding it here would swallow the click that took the cursor away
+        const row = side.querySelector(".chat.on");
+        if (row) {
+            row.querySelector(".t").textContent = text;
+            row.querySelectorAll(".link").forEach((b) => b.setAttribute("aria-label", `${b.textContent} ${text}`));
+        }
+    }
+    titleBox.value = c.title;
+    titleBox.scrollLeft = 0;
+});
+titleBox.addEventListener("keydown", (e) => {
+    if (e.isComposing) return;
+    if (e.key === "Escape") titleBox.value = editing?.was ?? "";
+    if (e.key === "Enter" || e.key === "Escape") titleBox.blur();
+});
+
 function listChats() {
+    showTitle();
     const cut = Date.now() - ARCHIVE_AFTER;
     const all = [...(chat && !chats.includes(chat) ? [chat] : []), ...chats];
     const recent = all.filter((c) => c.updated >= cut || c === chat && !chats.includes(c));
@@ -151,10 +203,10 @@ menu.addEventListener("click", () => (side.classList.contains("open") ? closeSid
 shade.addEventListener("click", closeSide);
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeSide(); });
 
-// Swipe right anywhere to open the list, left to close it. Code blocks and the text box keep their own swipes.
+// Swipe right anywhere to open the list, left to close it. Code blocks and text boxes keep their own swipes.
 let swipe = null;
 document.addEventListener("touchstart", (e) => {
-    if (wide.matches || e.touches.length !== 1 || e.target.closest("pre, textarea, select, .msg .pics")) return;
+    if (wide.matches || e.touches.length !== 1 || e.target.closest("pre, textarea, select, input, .msg .pics")) return;
     const t = e.touches[0];
     swipe = { x: t.clientX, y: t.clientY, open: side.classList.contains("open"), dx: 0, decided: false, horizontal: false };
 }, { passive: true });
@@ -432,6 +484,7 @@ async function nameChat(c) {
     const answer = c.messages.find((m) => m.role === "assistant" && !m.error);
     if (!first || !answer || c.titled) return;
     c.titled = true;
+    const before = c.title;
     const ask = "Write a title of 2 to 5 words that sums up this chat. Reply with the title only, no quotes.\n\n" +
         `User: ${(first.content || (first.files || []).map((f) => f.name).join(", ") || "a picture").slice(0, 1500)}\n\n` +
         `Assistant: ${split(answer).content.slice(0, 1500)}`;
@@ -444,7 +497,7 @@ async function nameChat(c) {
     }
     text = split({ content: text }).content.split("\n").find((l) => l.trim()) || "";
     text = text.replace(/^(title:\s*)/i, "").replace(/^["'*#\s]+|["'*.\s]+$/g, "").slice(0, 48);
-    if (text) {
+    if (text && c.title === before) {   // unless you renamed it meanwhile
         c.title = text;
         save();
     }

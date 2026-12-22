@@ -115,7 +115,16 @@ button.link.on, .pick.on { color: #f0f; }
 /* ai.donald.cool: chat with the models Ollama runs on the PC */
 body.ai { padding-bottom: 0; }
 @media (min-width: 900px) { body.ai { width: 72ch; font-size: 17px; } }
-.ai h2 { margin-top: .5em; }
+body.ai { padding-top: 0; }
+.top { position: sticky; top: 0; z-index: 10; background: #000; padding: 16px 0 .6em; }   /* stays put while the chat scrolls */
+.ai h2 { margin: .3em 0 0; align-items: center; gap: 1ch; }
+.ai h2 small { flex: none; }
+#title { flex: 1; min-width: 0; font-size: .85em; background: transparent; color: #ff0; border: 0; border-bottom: 2px dotted #88f;
+  padding: 0; text-overflow: ellipsis; }
+#title::placeholder { color: #ff0; opacity: 1; }
+#title:hover { border-bottom-color: #ff0; }
+#title:focus { outline: none; background: #000; color: #0f0; border-bottom: 2px solid #0f0; }
+#title:focus::placeholder { color: #555; }
 .ai-bar .controls { margin: .2em 0 .4em; }
 #log { flex: 1; }
 .msg { margin: 0 0 1em; }
@@ -148,7 +157,7 @@ body.ai { padding-bottom: 0; }
 .msg .tray { margin: .2em 0; }
 
 /* the chat list: a column on the left on wide screens, a drawer you swipe open on phones */
-#menu { color: #ff0; margin-right: .5ch; }
+#menu { color: #ff0; }
 #menu:hover, #menu:focus-visible { background: #ff0; color: #000; }
 #side { position: fixed; z-index: 20; top: 0; bottom: 0; left: 0; width: min(85vw, 32ch);
   display: flex; flex-direction: column; background: #000; border-right: 2px solid #00f;
@@ -165,7 +174,7 @@ body.ai { padding-bottom: 0; }
 .chatlist .chat { margin-bottom: .3em; }
 .chatlist .on, .chatlist .on .open { background: #00f; }
 .chatlist .link { font-size: .8em; padding: .2em .6ch .4em; }
-.chatlist .link:not(:hover, :focus-visible) { color: #f44; }
+.chatlist .link.red:not(:hover, :focus-visible) { color: #f44; }
 .chatlist .on .link:not(:hover, :focus-visible) { color: #fff; }
 .chatlist .t { display: block; color: #ff0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chatlist .d { display: block; color: #555; font-size: .8em; }

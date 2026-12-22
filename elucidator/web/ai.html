@@ -21,13 +21,17 @@
 </aside>
 <div id="shade" hidden></div>
 
+<div class="top">
 <header class="status">
     <label>P<input id="page" value="470" disabled aria-label="Page number"></label>
     <a href="https://pc.donald.cool" id="home">elucidator</a>
     <span id="clock"></span>
 </header>
 
-<h2><button class="link" id="menu" type="button" aria-controls="side" aria-expanded="false">&#9776;</button> ai <small id="state">&hellip;</small></h2>
+<h2><button class="link" id="menu" type="button" aria-controls="side" aria-expanded="false">&#9776;</button>
+    <input id="title" maxlength="80" placeholder="new chat" title="click to rename this chat" aria-label="Chat title" autocomplete="off" enterkeyhint="done">
+    <small id="state">&hellip;</small></h2>
+</div>
 
 <div class="ai-bar">
     <label class="field"><span>model</span><select id="model" aria-label="Model"></select></label>
