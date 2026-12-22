@@ -95,9 +95,23 @@ function title(c) {
 }
 
 function item(c) {
-    return el("button", { type: "button", "aria-current": c === chat ? "true" : "false", onclick: () => pick(c) },
-        el("span", { class: "t" }, title(c)),
-        el("span", { class: "d" }, when(c.updated)));
+    return el("div", { class: "chat" + (c === chat ? " on" : "") },
+        el("button", { class: "open", type: "button", "aria-current": c === chat ? "true" : "false", onclick: () => pick(c) },
+            el("span", { class: "t" }, title(c)),
+            el("span", { class: "d" }, when(c.updated))),
+        chats.includes(c)   // a new chat with nothing in it has nothing to delete
+            ? el("button", { class: "link red", type: "button", "aria-label": `delete ${title(c)}`, onclick: () => remove(c) }, "delete")
+            : null);
+}
+
+function remove(c) {
+    if (running && c === chat) return void (notice.textContent = "stop the reply first, then delete the chat.");
+    if (!chats.includes(c) || !confirm(`delete "${title(c)}"?`)) return;
+    chats = chats.filter((x) => x !== c);
+    if (c !== chat) return save();   // the chat on screen stays
+    chat = chats[0] || null;
+    save();
+    chat ? showChat() : newChat();
 }
 
 function listChats() {
@@ -603,13 +617,7 @@ prompt.addEventListener("input", grow);
 
 $("new").addEventListener("click", newChat);
 $("new-key").addEventListener("click", (e) => { e.preventDefault(); newChat(); });
-$("del").addEventListener("click", () => {
-    if (running || !chat.messages.length || !confirm("delete this chat?")) return;
-    chats = chats.filter((c) => c !== chat);
-    chat = chats[0] || null;
-    save();
-    chat ? showChat() : newChat();
-});
+$("del").addEventListener("click", () => remove(chat));
 // Speed first: thinking is off unless you switch it on (a thought adds 20-50 s on this PC); it stays folded
 const THINK = "elu-ai-think";
 const thinkOn = () => localStorage.getItem(THINK) === "1";
