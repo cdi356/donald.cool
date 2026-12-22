@@ -81,6 +81,7 @@ DEFAULTS = {
     "ai_guest_model": "",  # the one model friends get; blank means ai_preload, then ai_model, then the first
     "ai_preload": "",  # model to keep loaded while nobody is at the PC, so chats answer at once; blank = off
     "ai_preload_idle": 10,  # minutes without mouse or keyboard input before it loads
+    "ollama_autostart": True,  # start Ollama with the console, and again if it stops
     "roots": {},
     "session_days": 30,
     "password_hash": "",
@@ -793,6 +794,89 @@ def idle_seconds():
     if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
         return None
     return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000
+
+
+class OllamaKeeper(threading.Thread):
+    """Starts Ollama along with the console, and starts it again if it stops, so the AI page always has it.
+
+    Only when ollama_url points at this PC. It launches Ollama's tray app (which runs the server), or
+    `ollama serve` if the app isn't installed, with OLLAMA_MODELS taken from your Windows user settings
+    so the models are found even if the console started before that was set."""
+
+    def __init__(self, app):
+        super().__init__(daemon=True)
+        self.app = app
+        self.started_at = 0
+        self.down_since = None
+
+    def answering(self):
+        url = str(self.app.cfg["ollama_url"]).rstrip("/") + "/api/version"
+        try:
+            with urllib.request.urlopen(url, timeout=3) as r:
+                r.read()
+            return True
+        except OSError:
+            return False
+
+    def running(self):
+        if not psutil:
+            return False
+        for p in psutil.process_iter(["name"]):
+            if (p.info.get("name") or "").lower() in ("ollama.exe", "ollama app.exe", "ollama"):
+                return True
+        return False
+
+    def launch(self):
+        env = dict(os.environ)
+        if WINDOWS:
+            try:
+                import winreg
+                with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+                    env["OLLAMA_MODELS"] = winreg.QueryValueEx(key, "OLLAMA_MODELS")[0]
+            except OSError:
+                pass
+        app_exe = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama app.exe"
+        if WINDOWS and app_exe.exists():
+            cmd = [str(app_exe)]
+        elif shutil.which("ollama"):
+            cmd = [shutil.which("ollama"), "serve"]
+        else:
+            print("ollama isn't installed, so the AI page has nothing to talk to")
+            return
+        flags = NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0)
+        opts = dict(env=env, cwd=str(app_exe.parent) if app_exe.exists() else None,
+                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            # Leave the scheduled task's job, so restarting the console doesn't take Ollama down with it
+            subprocess.Popen(cmd, creationflags=flags | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0), **opts)
+        except OSError:
+            subprocess.Popen(cmd, creationflags=flags, **opts)
+        print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} started Ollama")
+
+    def tick(self):
+        cfg = self.app.cfg
+        host = urllib.parse.urlparse(str(cfg["ollama_url"])).hostname or ""
+        if not cfg.get("ollama_autostart", True) or host not in ("127.0.0.1", "localhost", "::1"):
+            return
+        now = time.time()
+        if self.answering():
+            self.down_since = None
+            return
+        self.down_since = self.down_since or now
+        if now - self.started_at < 120:
+            return  # we just started it: give it a moment
+        if self.running() and now - self.down_since < 180:
+            return  # it's there and probably still starting up (at logon, say)
+        self.started_at = now
+        self.launch()
+
+    def run(self):
+        while True:
+            try:
+                self.tick()
+            except Exception as e:  # keep the console up whatever happens here
+                print(f"ollama keeper: {e!r}")
+            time.sleep(60)
 
 
 class Preloader(threading.Thread):
@@ -1936,6 +2020,7 @@ def serve():
     if sys.stderr is None:  # started by pythonw: send messages to a log file
         sys.stdout = sys.stderr = open(DATA / "console.log", "a", buffering=1, encoding="utf-8")
     app.monitor.start()
+    OllamaKeeper(app).start()
     Preloader(app).start()
     server = ThreadingHTTPServer((cfg["host"], int(cfg["port"])), Handler)
     server.daemon_threads = True
