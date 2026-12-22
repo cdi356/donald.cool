@@ -83,7 +83,8 @@ console password, and friends get in with an invite you make on page 480.
   `"ai_model"` in config.json (blank means the first in the list, or the last one you picked in that browser).
 - **Chats** are saved in that browser only, never on the PC. They're listed on the left (on a phone, swipe
   right or tap ☰). After the first answer the model names each chat in a few words, with the day it was
-  last used underneath. **delete** under a chat removes it. Chats left alone for 7 days move into **archive** at the bottom of the list.
+  last used underneath. **delete** under a chat removes it.
+  To rename a chat, click its title in the blue bar at the top and type, or use **rename** under it in the list. Chats left alone for 7 days move into **archive** at the bottom of the list.
   Enter sends, Shift+Enter makes a new line (on a phone, use the send button). **stop** ends a reply
   and tells Ollama to stop too.
 - **Attach** with **+**, by pasting, or by dragging onto the page. Text and code files go into the message
