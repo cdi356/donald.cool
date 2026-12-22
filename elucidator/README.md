@@ -12,6 +12,7 @@ A password-locked console for Elucidator (the home PC), served at **pc.donald.co
 | 450 processes | busiest and biggest programs |
 | 460 the sim | open the sim, and make or end invite links for friends |
 | 470 ai chat | opens **ai.donald.cool**, the chat with the models Ollama runs on the PC |
+| 480 ai invites | make or end links that let friends use the AI chat, and pause it for all of them |
 | 490 settings | log out, or log out every browser |
 
 **Share links** look like `https://pc.donald.cool/s/Ab3dE...`. Whoever gets one can download that one file
@@ -72,8 +73,8 @@ You don't need `host.py` any more: the console runs the sim's server itself and 
 
 ## AI chat (ai.donald.cool)
 
-A chat page for the models **Ollama** runs on Elucidator. Only you can use it: it's locked behind the
-console password, the same way play.donald.cool is.
+A chat page for the models **Ollama** runs on Elucidator. It's locked: you get in with the
+console password, and friends get in with a link you make on page 480.
 
 - **Open it:** page 470 on the console (or type 470), or go to ai.donald.cool and tap **log in**.
   The pass lasts 30 days in that browser.
@@ -94,6 +95,16 @@ console password, the same way play.donald.cool is.
   no mouse or keyboard input, the console loads it and keeps it, so a chat from your phone answers at once.
   It holds off while the GPU is busy (a game on a controller), and 10 minutes after you're back at the PC
   it lets the model go again, unless you've been chatting. The console log notes each load and release.
+- **Friends:** page 480 makes an invite link that lasts a day, a week, a month, or until you end it. It opens
+  the chat and nothing else. Make one per friend: anyone who has the link can use it. **end now** locks that
+  friend out straight away, even mid-reply, and **pause friends** stops them all but keeps their invites.
+  Changing the password doesn't end invites.
+  - Friends get one model, `"ai_guest_model"` (blank means `ai_preload`, then `ai_model`), with thinking off
+    and replies up to 1024 tokens. `"ai_system"` applies to them too, so don't put secrets in it.
+  - They take turns, one reply at a time, and wait while one of yours is running.
+  - A friend's message loads the model if it isn't loaded, even while you're using the PC. Pause them
+    before a game.
+  - Their chats are saved in their own browser. You see how many messages each invite sent, not what they say.
 - Ollama stays private: it listens on 127.0.0.1:11434 (its default), and only the console talks to it.
   Don't set `OLLAMA_HOST=0.0.0.0`. If Ollama runs somewhere else, set `"ollama_url"`.
 - If the page says **offline**, Ollama isn't running: open it from the Start menu (it sits in the tray).

@@ -534,6 +534,8 @@ const KIND = {
     "login": ["logged in", "green"], "login-failed": ["wrong password", "red"], "download": ["downloaded", "cyan"],
     "link-made": ["link made", "yellow"], "invite-made": ["sim invite made", "yellow"],
     "invite-used": ["joined the sim", "cyan"], "invite-revoked": ["sim invite ended", "yellow"], "fetched": ["saved to device", "cyan"], "sim-started": ["sim switched on", "green"], "sim-stopped": ["sim switched off", "red"], "link-revoked": ["link deleted", "yellow"], "logout-all": ["signed all out", "magenta"], "ai-opened": ["opened ai chat", "cyan"],
+    "ai-invite-made": ["ai invite made", "yellow"], "ai-invite-used": ["started ai chat", "cyan"], "ai-invite-revoked": ["ai invite ended", "yellow"],
+    "ai-guests-on": ["ai open to friends", "green"], "ai-guests-off": ["ai paused for friends", "red"],
 };
 
 async function showActivity() {
@@ -680,11 +682,70 @@ async function showSim() {
     watchSim();
 }
 
+// ---------- 480 ai invites
+
+const AI_INVITE_FOR = [["1 day", 24], ["1 week", 168], ["1 month", 720], ["until I end it", 0]];
+
+async function showAiInvites() {
+    const d = await api("/api/ai-invites");
+    const hours = el("select", {}, options(AI_INVITE_FOR, 168));
+    const note = el("input", { maxlength: 100, placeholder: "who it's for" });
+    const result = el("div");
+    const make = async () => {
+        try {
+            const inv = await api("/api/ai-invites", { hours: Number(hours.value), note: note.value });
+            await showAiInvites();
+            $("ai-invite-new").replaceChildren(
+                el("p", { class: "gap green" }, "invite ready. send this link:"),
+                el("p", { class: "yellow wrap" }, inv.url),
+                el("button", { class: "btn", onclick: () => copyText(inv.url, notice) }, "copy link"));
+            copyText(inv.url, notice);
+        } catch (e) { fail(e); }
+    };
+    result.id = "ai-invite-new";
+    const power = async () => {
+        try {
+            await api("/api/ai-guests", { on: !d.on });
+            await showAiInvites();
+        } catch (e) { fail(e); }
+    };
+    const now = Date.now() / 1000;
+    const list = d.invites.map((i) => el("div", { class: "panel" },
+        el("p", { class: "row" }, el("span", { class: "grow " + (i.live ? "" : "dim") }, i.note || "ai invite")),
+        el("p", { class: "row" },
+            !i.live ? el("span", { class: "red" }, "ended")
+                : el("span", { class: "green" }, i.expires ? "ends in " + duration(i.expires - now) : "never ends"),
+            el("span", { class: "dim" }, i.uses ? `${i.uses} message${i.uses === 1 ? "" : "s"}, last ${stamp(i.last)}` : "not used yet")),
+        el("p", {},
+            i.live ? el("button", { class: "link", onclick: () => copyText(i.url, notice) }, "copy link") : null,
+            i.live ? " " : null,
+            el("button", {
+                class: "link red", onclick: async () => {
+                    if (i.live && !confirm(`end the invite for ${i.note || "this friend"}? they'll be locked out.`)) return;
+                    await api("/api/ai-invites/revoke", { token: i.token }).catch(fail);
+                    showAiInvites().catch(fail);
+                },
+            }, i.live ? "end now" : "remove"))));
+    fill("aiinvites",
+        el("p", { class: "row" }, d.on ? el("span", { class: "green" }, "● OPEN") : el("span", { class: "red" }, "○ PAUSED"),
+            el("span", { class: "dim" }, d.on ? "invited friends can chat" : "friends can't chat, their invites are kept")),
+        el("button", { class: "btn " + (d.on ? "red" : ""), onclick: power }, d.on ? "pause friends" : "let friends chat"),
+        el("p", { class: "gap yellow" }, "invite a friend to the ai chat"),
+        el("p", { class: "dim wrap" }, "a link opens the chat and nothing else: no console, no stats, no files. " +
+            "make one per friend, since anyone who has a link can use it."),
+        el("label", { class: "field" }, el("span", {}, "lasts"), hours),
+        el("label", { class: "field" }, el("span", {}, "for"), note),
+        el("button", { class: "btn", onclick: make }, "make invite"),
+        result,
+        d.invites.length ? el("p", { class: "gap yellow" }, "invites") : null,
+        list);
+}
+
 // ---------- pages
 
 const PAGES = {
     400: [showSystem, 2000], 410: [showStorage, 30000], 420: [showFiles, 0], 430: [showLinks, 0],
-    440: [showActivity, 15000], 450: [showProcs, 3000], 460: [showSim, 0], 490: [null, 0],
+    440: [showActivity, 15000], 450: [showProcs, 3000], 460: [showSim, 0], 480: [showAiInvites, 0], 490: [null, 0],
 };
 
 function open(number) {
