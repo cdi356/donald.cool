@@ -1,6 +1,7 @@
 """Files the AI chat makes: found in its reply, checked, and saved in the shared folder.
 
     <shared folder>/ai files/<chat name> <date>/<file>
+    <shared folder>/ai files/friends/<chat name> <date>/<file>    from friends' chats
 
 What keeps the PC safe:
   - Nothing here ever runs or opens a file. They are only written, and sent back as downloads.
@@ -8,6 +9,7 @@ What keeps the PC safe:
   - Shortcuts, installers and other types with no use as text are refused (REFUSED).
   - Anything Windows might run on a double-click is kept on the PC with .txt on the end, so it opens in
     Notepad. That's every type not listed in PLAIN. Downloads get the real name back.
+  - A friend only reaches files made in their own chats, and only MAX_GUEST_FILES of them get saved.
   - Names are cleaned, so a file can't land outside its chat's folder, and nothing is ever overwritten.
 """
 
@@ -22,8 +24,10 @@ import unicodedata
 from pathlib import Path
 
 FOLDER = "ai files"
+FRIENDS = "friends/"          # inside FOLDER. No chat's folder can clash with it: those all end in a date
 MAX_SIZE = 1024 * 1024       # one file
 MAX_FILES = 20               # one reply
+MAX_GUEST_FILES = 200        # one invite, ever
 MIN_FREE = 2 * 1024 ** 3     # leave the drive this much room
 
 # Types that only ever open in a viewer or an editor, so they keep their own name on the PC
@@ -148,11 +152,12 @@ class AiFiles:
         return Path(roots.get("share") or next(iter(roots.values()))).resolve() / FOLDER
 
     @staticmethod
-    def free_folder(base, title, day):
+    def free_folder(base, title, day, guest):
         """A folder name no other chat has: "snake game 2026-12-22", then "snake game 2026-12-22 (2)"."""
         want = f"{tidy(title, 60).strip('. ') or 'chat'} {day}"
         if DEVICES.fullmatch(want.split(".")[0].strip()):
             want = "_" + want
+        want = (FRIENDS if guest else "") + want
         name, n = want, 2
         while (base / name).exists():
             name, n = f"{want} ({n})", n + 1
@@ -163,7 +168,7 @@ class AiFiles:
         known = self.items["chats"].get(chat["id"])
         if not known:
             day = time.strftime("%Y-%m-%d")
-            known = {"folder": self.free_folder(base, chat["title"], day), "title": chat["title"], "day": day}
+            known = {"folder": self.free_folder(base, chat["title"], day, chat["by"]), "title": chat["title"], "day": day}
         path = base / known["folder"]
         path.mkdir(parents=True, exist_ok=True)
         if path.resolve() != path:
@@ -183,6 +188,8 @@ class AiFiles:
         if not base:
             raise Refused("saving files is switched off")
         with self.lock:
+            if chat["by"] and sum(f["by"] == chat["by"] for f in self.items["files"].values()) >= MAX_GUEST_FILES:
+                raise Refused("this invite has made as many files as it can")
             try:
                 base.mkdir(parents=True, exist_ok=True)
                 if shutil.disk_usage(base).free < MIN_FREE:
@@ -193,7 +200,7 @@ class AiFiles:
                 print("ai file not saved:", repr(e), file=sys.stderr)
                 raise Refused("the PC couldn't write it") from None
             key = secrets.token_urlsafe(12)
-            self.items["files"][key] = {"chat": chat["id"], "name": name, "disk": path.name, "t": round(time.time())}
+            self.items["files"][key] = {"chat": chat["id"], "by": chat["by"], "name": name, "disk": path.name, "t": round(time.time())}
             self.save_json(self.path, self.items)
         return {"id": key, "name": name, "size": len(content)}
 
@@ -226,7 +233,7 @@ class AiFiles:
             if not base or not known or known["title"] == chat["title"]:
                 return
             old = base / known["folder"]
-            new = self.free_folder(base, chat["title"], known["day"])
+            new = self.free_folder(base, chat["title"], known["day"], chat["by"])
             try:
                 old.rename(base / new)
             except OSError:
@@ -234,13 +241,13 @@ class AiFiles:
             known.update(folder=new, title=chat["title"])
             self.save_json(self.path, self.items)
 
-    def find(self, cfg, key):
-        """(path on the PC, download name), or None when there's no such file any more."""
+    def find(self, cfg, key, guest=None):
+        """(path on the PC, download name), or None when there's no such file any more, or it isn't this friend's."""
         base = self.base(cfg)
         with self.lock:
             item = self.items["files"].get(key)
             known = self.items["chats"].get(item["chat"]) if item else None
-        if not base or not known:
+        if not base or not known or (guest and item["by"] != guest):
             return None
         path = base / known["folder"] / item["disk"]
         return (path, item["name"]) if path.is_file() and path.resolve() == path else None
@@ -270,9 +277,10 @@ class Collector:
         return made
 
 
-def chat_info(data):
-    """The chat's id and name as the page sends them, or None."""
+def chat_info(data, guest=None):
+    """The chat's id and name as the page sends them, and whose it is ("" for donald), or None.
+    A friend's invite is part of the id, so they can't name one of somebody else's chats."""
     chat = data.get("chat") if isinstance(data, dict) else None
     if not isinstance(chat, dict) or not re.fullmatch(r"[a-z0-9]{6,32}", str(chat.get("id") or "")):
         return None
-    return {"id": chat["id"], "title": tidy(chat.get("title") or "", 60)}
+    return {"id": f"{guest}:{chat['id']}" if guest else chat["id"], "by": guest or "", "title": tidy(chat.get("title") or "", 60)}

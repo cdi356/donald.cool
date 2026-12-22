@@ -58,7 +58,7 @@ PLAY_COOKIE = "elu_play"
 AI_COOKIE = "elu_ai"
 AI_MAX_BODY = 32 * 1024 * 1024  # a long chat with its whole history, pictures and files included
 AI_GUEST_BODY = 4 * 1024 * 1024  # friends get less room
-AI_GUEST_TOKENS = 1024  # longest reply a friend gets, so nobody waits minutes behind a runaway one
+AI_GUEST_TOKENS = 4096  # longest reply a friend gets: room for a whole file, but nobody waits forever behind a runaway one
 PLAY_PASS = "/__elu/pass"  # the one path the console keeps for itself on the game's address
 PBKDF2_ITERS = 600_000
 TOKEN_RE = r"[A-Za-z0-9_-]{8,32}"
@@ -80,7 +80,7 @@ DEFAULTS = {
     "ollama_url": "http://127.0.0.1:11434",  # Ollama on this PC; it stays private, the console talks to it
     "ai_model": "",  # model the chat page starts on; blank means the first one Ollama lists
     "ai_system": "",  # optional system prompt for every new chat
-    "ai_files": True,  # the AI can make files for you: saved in "ai files" in the shared folder. never for friends
+    "ai_files": True,  # the AI can make files for you: saved in "ai files" in the shared folder
     "ai_guests": True,  # friends with an invite can chat; page 480 switches this
     "ai_guest_model": "",  # the one model friends get; blank means ai_preload, then ai_model, then the first
     "ai_preload": "",  # model to keep loaded while nobody is at the PC, so chats answer at once; blank = off
@@ -1747,12 +1747,12 @@ class Handler(BaseHTTPRequestHandler):
         if post and path == "/api/warm":
             return self.ai_warm(guest)
         m = re.fullmatch(r"/files/([A-Za-z0-9_-]{16})", path)
-        if m and get and not guest:
-            return self.ai_file(m.group(1))
-        if get and path == "/files.zip" and not guest:
-            return self.ai_files_zip(query.get("ids", ""))
-        if post and path == "/api/chat-name" and not guest:
-            return self.ai_chat_name()
+        if m and get:
+            return self.ai_file(m.group(1), guest)
+        if get and path == "/files.zip":
+            return self.ai_files_zip(query.get("ids", ""), guest)
+        if post and path == "/api/chat-name":
+            return self.ai_chat_name(guest)
         if post and path == "/api/logout":
             return self.json({"ok": True}, extra={"Set-Cookie": f"{AI_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"})
         return self.json({"error": "not found"}, 404)
@@ -1789,7 +1789,7 @@ class Handler(BaseHTTPRequestHandler):
         default = want if want in names else next((n for n in names if n.split(":")[0] == want), names[0] if names else "")
         self.json({"name": cfg["name"], "models": models, "default": default, "loaded": loaded,
                    "system": bool(cfg.get("ai_system")), "guest": bool(guest),
-                   "files": bool(not guest and self.app.ai_files.base(cfg))})
+                   "files": bool(self.app.ai_files.base(cfg))})
 
     def ai_sees(self, name):
         """Whether a model can look at images, asked of Ollama once per model and remembered."""
@@ -1858,9 +1858,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"error": "bad request"}, 400)
         system = str(self.app.cfg.get("ai_system") or "")
         files = None
-        chat = aifiles.chat_info(data)
-        if chat and not guest and not data.get("naming") and self.app.ai_files.base(self.app.cfg):
-            saved = lambda f: self.app.activity.add("ai-file", name=f["name"], **self.where())
+        chat = aifiles.chat_info(data, guest)
+        if chat and not data.get("naming") and self.app.ai_files.base(self.app.cfg):
+            friend = self.app.ai_invites.valid(guest) if guest else None
+            whose = f" ({friend['note'] or 'a friend'})" if friend else ""
+            saved = lambda f: self.app.activity.add("ai-file", name=f["name"] + whose, **self.where())
             files = aifiles.Collector(self.app.ai_files, self.app.cfg, chat, saved)
             system = f"{system}\n\n{aifiles.HOWTO}".strip()
         if system and messages[0]["role"] != "system":
@@ -1896,7 +1898,7 @@ class Handler(BaseHTTPRequestHandler):
         if not self.ai_wait_turn(guest):
             return
         try:
-            self.ai_stream(payload, guest)
+            self.ai_stream(payload, guest, files)
         finally:
             self.app.ai_turn.release()
 
@@ -1920,16 +1922,16 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             return False
 
-    def ai_file(self, key):
+    def ai_file(self, key, guest=None):
         """A file the AI made, always as a download: it never opens as a page on this address."""
-        found = self.app.ai_files.find(self.app.cfg, key)
+        found = self.app.ai_files.find(self.app.cfg, key, guest)
         if not found:
             return self.send(404, b"that file isn't on the PC any more.")
         self.send_file(*found)
 
-    def ai_files_zip(self, ids):
+    def ai_files_zip(self, ids, guest=None):
         """Every file from one reply, under their own names."""
-        found = [f for f in (self.app.ai_files.find(self.app.cfg, k) for k in ids.split(",")[:aifiles.MAX_FILES]) if f]
+        found = [f for f in (self.app.ai_files.find(self.app.cfg, k, guest) for k in ids.split(",")[:aifiles.MAX_FILES]) if f]
         if not found:
             return self.send(404, b"those files aren't on the PC any more.")
         entries, used = [], set()
@@ -1942,10 +1944,10 @@ class Handler(BaseHTTPRequestHandler):
             entries.append((path, arc))
         self.send_zip(f"{found[0][0].parent.name}.zip", entries)
 
-    def ai_chat_name(self):
+    def ai_chat_name(self, guest=None):
         """The chat got a name, or a new one: its folder of files is renamed to match."""
         try:
-            chat = aifiles.chat_info(self.body())
+            chat = aifiles.chat_info(self.body(), guest)
         except ValueError:
             chat = None
         if not chat:

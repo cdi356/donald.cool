@@ -107,7 +107,9 @@ console password, and friends get in with an invite you make on page 480.
     first file: `Share/ai files/snake game 2026-12-22/snake.html`. Renaming the chat renames the folder. Deleting the
     chat keeps the files. A new version of a file gets a number, `snake (2).html`; nothing is overwritten.
   - "The shared folder" is the root called `share`, or the first one in `roots`. `"ai_files": false` turns this off.
-  - Only you can use this. Friends' chats can't save anything on the PC.
+  - Friends can make files too, under the same rules. Theirs go in `Share/ai files/friends/`, up to 200 per invite. A friend
+    can only download files from their own chats, and ending or pausing their invite stops that too. The activity
+    page shows each file and whose invite made it.
   - The console never runs or opens these files. It only saves text, refuses programs, installers, shortcuts and
     similar types, and keeps names inside the chat's folder. Anything Windows could run on a double-click
     (`.bat`, `.ps1`, `.js`, `.py`, and any type it doesn't know) has `.txt` added on the PC, so it opens in
@@ -119,7 +121,7 @@ console password, and friends get in with an invite you make on page 480.
   friend out straight away, even mid-reply, and **pause friends** stops them all but keeps their invites.
   Changing the password doesn't end invites.
   - Friends get one model, `"ai_guest_model"` (blank means `ai_preload`, then `ai_model`), with thinking off
-    and replies up to 1024 tokens. `"ai_system"` applies to them too, so don't put secrets in it.
+    and replies up to 4096 tokens. `"ai_system"` applies to them too, so don't put secrets in it.
   - They take turns, one reply at a time, and wait while one of yours is running.
   - A friend's message loads the model if it isn't loaded, even while you're using the PC. Pause them
     before a game.
