@@ -46,6 +46,7 @@ DATA = HERE / "data"
 CONFIG_PATH = HERE / "config.json"
 SHARES_PATH = DATA / "shares.json"
 INVITES_PATH = DATA / "invites.json"
+AI_INVITES_PATH = DATA / "ai-invites.json"
 ACTIVITY_PATH = DATA / "activity.jsonl"
 LOCAL_KEY_PATH = DATA / "local.key"
 
@@ -53,6 +54,8 @@ COOKIE = "elu"
 PLAY_COOKIE = "elu_play"
 AI_COOKIE = "elu_ai"
 AI_MAX_BODY = 32 * 1024 * 1024  # a long chat with its whole history, pictures and files included
+AI_GUEST_BODY = 4 * 1024 * 1024  # friends get less room
+AI_GUEST_TOKENS = 1024  # longest reply a friend gets, so nobody waits minutes behind a runaway one
 PLAY_PASS = "/__elu/pass"  # the one path the console keeps for itself on the game's address
 PBKDF2_ITERS = 600_000
 TOKEN_RE = r"[A-Za-z0-9_-]{8,32}"
@@ -74,6 +77,8 @@ DEFAULTS = {
     "ollama_url": "http://127.0.0.1:11434",  # Ollama on this PC; it stays private, the console talks to it
     "ai_model": "",  # model the chat page starts on; blank means the first one Ollama lists
     "ai_system": "",  # optional system prompt for every new chat
+    "ai_guests": True,  # friends with an invite can chat; page 480 switches this
+    "ai_guest_model": "",  # the one model friends get; blank means ai_preload, then ai_model, then the first
     "ai_preload": "",  # model to keep loaded while nobody is at the PC, so chats answer at once; blank = off
     "ai_preload_idle": 10,  # minutes without mouse or keyboard input before it loads
     "roots": {},
@@ -316,10 +321,10 @@ class Shares:
 CODE_LETTERS = "abcdefghjklmnpqrstuvwxyz"
 
 
-def new_code(taken):
+def new_code(taken, length=4):
     rng = secrets.SystemRandom()
     while True:
-        code = "".join(rng.choice(CODE_LETTERS) for _ in range(4))
+        code = "".join(rng.choice(CODE_LETTERS) for _ in range(length))
         if code not in taken:
             return code
 
@@ -468,38 +473,46 @@ class SimRunner:
 
 
 class Invites:
-    """Links that let a friend into the sim, and only the sim, until they end."""
+    """Codes that let a friend into one thing, the sim or the AI chat, until they end. The two keep
+    separate files, so a code for one never opens the other. hours=0 lasts until it's ended by hand."""
 
-    def __init__(self):
+    def __init__(self, path, length=4):
+        self.path, self.length = path, length
         self.lock = threading.Lock()
-        self.items = load_json(INVITES_PATH, {})
+        self.items = load_json(path, {})
+
+    @staticmethod
+    def live(item):
+        return not item["expires"] or item["expires"] > time.time()
 
     def create(self, hours, note=""):
         now = time.time()
-        item = {"created": round(now), "expires": round(now + float(hours) * 3600), "note": str(note or "")[:100], "uses": 0}
+        item = {"created": round(now), "expires": round(now + float(hours) * 3600) if hours else 0,
+                "note": str(note or "")[:100], "uses": 0}
         with self.lock:
-            token = new_code(self.items)
+            token = new_code(self.items, self.length)
             self.items[token] = item
             cutoff = now - 7 * 86400  # forget invites a week after they end
-            self.items = {t: i for t, i in self.items.items() if i["expires"] > cutoff}
-            save_json(INVITES_PATH, self.items)
+            self.items = {t: i for t, i in self.items.items() if not i["expires"] or i["expires"] > cutoff}
+            save_json(self.path, self.items)
         return token, item
 
     def valid(self, token):
         with self.lock:
             item = self.items.get(token)
-            return dict(item) if item and item["expires"] > time.time() else None
+            return dict(item) if item and self.live(item) else None
 
     def used(self, token):
         with self.lock:
             if token in self.items:
                 self.items[token]["uses"] += 1
-                save_json(INVITES_PATH, self.items)
+                self.items[token]["last"] = round(time.time())
+                save_json(self.path, self.items)
 
     def revoke(self, token):
         with self.lock:
             item = self.items.pop(token, None)
-            save_json(INVITES_PATH, self.items)
+            save_json(self.path, self.items)
             return item
 
     def all(self):
@@ -854,7 +867,12 @@ class App:
         DATA.mkdir(parents=True, exist_ok=True)
         self._cfg, self._mtime = None, None
         self.shares = Shares()
-        self.invites = Invites()
+        self.invites = Invites(INVITES_PATH)
+        self.ai_invites = Invites(AI_INVITES_PATH, length=8)  # these can last forever, so longer than the sim's
+        self.ai_code_flood = Limiter(tries=300)  # wrong ai codes from everyone together
+        self.ai_turn = threading.Lock()  # friends' chats take turns, one reply at a time
+        self.ai_owner_chats = 0          # donald's replies in progress; friends wait for these too
+        self.ai_count = threading.Lock()
         self.sim = SimRunner()
         self.activity = Activity()
         self.limiter = Limiter()
@@ -1025,7 +1043,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.play_gate(path, query)
         if path == "/play-pass" and get:
             return self.play_pass()
-        # ai.donald.cool: the chat page for the models Ollama runs on this PC, owner only
+        # ai.donald.cool: the chat page for the models Ollama runs on this PC, for the owner and invited friends
         if host and host == str(self.app.cfg.get("ai_host") or "").lower():
             return self.ai_gate(path, query)
         if path == "/ai-pass" and get:
@@ -1122,6 +1140,33 @@ class Handler(BaseHTTPRequestHandler):
             if item:
                 self.app.activity.add("invite-revoked", name=item["note"] or "sim invite", **self.where())
             return self.json({"ok": bool(item)})
+        if get and path == "/api/ai-invites":
+            return self.list_ai_invites()
+        if post and path == "/api/ai-invites":
+            data = self.body()
+            try:
+                hours = float(data.get("hours", 168))
+                if not 0 <= hours <= 24 * 366:
+                    raise ValueError("hours")
+            except (TypeError, ValueError):
+                return self.json({"error": "bad settings"}, 400)
+            token, item = self.app.ai_invites.create(hours, data.get("note", ""))
+            self.app.activity.add("ai-invite-made", name=item["note"] or "ai invite", **self.where())
+            return self.json({"token": token, "code": self.ai_code(token), "url": self.ai_invite_url(token), **item})
+        if post and path == "/api/ai-invites/revoke":
+            item = self.app.ai_invites.revoke(str(self.body().get("token", "")))
+            if item:
+                self.app.activity.add("ai-invite-revoked", name=item["note"] or "ai invite", **self.where())
+            return self.json({"ok": bool(item)})
+        if post and path == "/api/ai-guests":
+            on = self.body().get("on")
+            if not isinstance(on, bool):
+                return self.json({"error": "bad settings"}, 400)
+            cfg = load_config()
+            cfg["ai_guests"] = on
+            save_json(CONFIG_PATH, cfg)
+            self.app.activity.add("ai-guests-on" if on else "ai-guests-off", **self.where())
+            return self.json({"on": on})
         if post and path == "/api/shares/revoke":
             token = str(self.body().get("token", ""))
             item = self.app.shares.revoke(token)
@@ -1429,16 +1474,63 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- ai.donald.cool
 
-    def ai_owner(self):
-        """True if this browser holds donald's pass for the chat page."""
+    def ai_role(self):
+        """Who's at the chat page: ("owner", None), ("guest", their invite), or (None, None)."""
         try:
             jar = SimpleCookie(self.headers.get("Cookie", ""))
         except CookieError:
-            return False
+            return None, None
         if AI_COOKIE not in jar:
-            return False
-        exp, _, sig = jar[AI_COOKIE].value.partition(".")
-        return exp.isdigit() and int(exp) > time.time() and hmac.compare_digest(sig, sign(self.app.cfg["secret"], f"ai|{exp}"))
+            return None, None
+        kind, _, rest = jar[AI_COOKIE].value.partition(".")
+        if kind == "inv":
+            return ("guest", rest) if self.app.ai_invites.valid(rest) else (None, None)
+        ok = kind.isdigit() and int(kind) > time.time() and hmac.compare_digest(rest, sign(self.app.cfg["secret"], f"ai|{kind}"))
+        return ("owner", None) if ok else (None, None)
+
+    @staticmethod
+    def ai_code(token):
+        """The code as people read and type it: ABCD-EFGH. The dash and capitals are optional."""
+        return f"{token[:4]}-{token[4:]}".upper()
+
+    def ai_invite_url(self, token):
+        return f"https://{self.app.cfg['ai_host']}/join/{token}"
+
+    def ai_join(self, raw, role):
+        """A friend typed their code or opened their link: this browser gets into the chat, and only the chat."""
+        if role == "owner":
+            return self.redirect("/")  # donald trying the link out keeps his own pass
+        ip = self.client_ip()
+        if self.app.code_limiter.blocked(ip) or self.app.ai_code_flood.blocked("all"):
+            return self.redirect("/?wait=1")
+        token = normalize_code(raw)
+        item = self.app.ai_invites.valid(token)
+        if not item:
+            self.app.code_limiter.fail(ip)
+            self.app.ai_code_flood.fail("all")
+            return self.redirect("/?bad=1")
+        self.app.code_limiter.clear(ip)
+        age = item["expires"] - int(time.time()) if item["expires"] else 365 * 86400
+        self.send(303, extra={"Location": "/", "Set-Cookie":
+                              f"{AI_COOKIE}=inv.{token}; Path=/; Max-Age={age}; HttpOnly; Secure; SameSite=Lax"})
+
+    def ai_guest_ok(self, token):
+        """Checked again while a friend waits and while a reply streams, so ending an invite or pausing is instant."""
+        return bool(self.app.cfg["ai_guests"] and self.app.ai_invites.valid(token))
+
+    def ai_guest_model(self, names):
+        """The one model friends chat with. Swapping big models takes minutes, so they don't get to pick."""
+        cfg = self.app.cfg
+        for want in (cfg.get("ai_guest_model"), cfg.get("ai_preload"), cfg.get("ai_model")):
+            for n in names:
+                if want and (n == want or n == f"{want}:latest" or n.split(":")[0] == want):
+                    return n
+        return names[0] if names else ""
+
+    def ai_only_model(self):
+        """The friends' model, asked of Ollama now. OSError or ValueError when it isn't answering."""
+        with self.ollama("/api/tags") as r:
+            return self.ai_guest_model(sorted(m["name"] for m in json.load(r).get("models") or [] if m.get("name")))
 
     def ai_pass(self):
         """On pc.donald.cool: if you're logged in, hand you a short-lived pass for the chat page."""
@@ -1466,7 +1558,13 @@ class Handler(BaseHTTPRequestHandler):
             cookie = f"{days}.{sign(cfg['secret'], f'ai|{days}')}"
             return self.send(303, extra={"Location": "/", "Set-Cookie":
                                          f"{AI_COOKIE}={cookie}; Path=/; Max-Age={days - int(time.time())}; HttpOnly; Secure; SameSite=Lax"})
-        if not self.ai_owner():
+        role, guest = self.ai_role()
+        m = re.fullmatch(r"/join/([^/]{4,40})/?", path)
+        if m and get:
+            return self.ai_join(m.group(1), role)
+        if path == "/join" and get:  # the code box on the locked page
+            return self.ai_join(query.get("code", ""), role)
+        if not role:
             if get and path == "/":
                 return self.static("ai-locked.html")
             if get and not path.startswith("/api/"):
@@ -1476,12 +1574,14 @@ class Handler(BaseHTTPRequestHandler):
             return self.static("ai.html")
         if post and self.headers.get("X-Elu") != "1":
             return self.json({"error": "bad request"}, 403)  # blocks forms posted from other sites
+        if guest and path != "/api/logout" and not cfg["ai_guests"]:
+            return self.json({"error": "donald has paused the chat for friends. try again later."}, 403)
         if get and path == "/api/models":
-            return self.ai_models()
+            return self.ai_models(guest)
         if post and path == "/api/chat":
-            return self.ai_chat()
+            return self.ai_chat(guest)
         if post and path == "/api/warm":
-            return self.ai_warm()
+            return self.ai_warm(guest)
         if post and path == "/api/logout":
             return self.json({"ok": True}, extra={"Set-Cookie": f"{AI_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"})
         return self.json({"error": "not found"}, 404)
@@ -1492,7 +1592,7 @@ class Handler(BaseHTTPRequestHandler):
         req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
         return urllib.request.urlopen(req, timeout=timeout)
 
-    def ai_models(self):
+    def ai_models(self, guest=None):
         cfg = self.app.cfg
         try:
             with self.ollama("/api/tags") as r:
@@ -1509,11 +1609,15 @@ class Handler(BaseHTTPRequestHandler):
                    "family": (m.get("details") or {}).get("family", ""),
                    "vision": self.ai_sees(m.get("name"))} for m in tags if m.get("name")]
         models.sort(key=lambda m: m["name"])
+        if guest:
+            only = self.ai_guest_model([m["name"] for m in models])
+            models = [m for m in models if m["name"] == only]
+            loaded = [n for n in loaded if n == only]
         names = [m["name"] for m in models]
         want = str(cfg.get("ai_model") or "")
         default = want if want in names else next((n for n in names if n.split(":")[0] == want), names[0] if names else "")
         self.json({"name": cfg["name"], "models": models, "default": default, "loaded": loaded,
-                   "system": bool(cfg.get("ai_system"))})
+                   "system": bool(cfg.get("ai_system")), "guest": bool(guest)})
 
     def ai_sees(self, name):
         """Whether a model can look at images, asked of Ollama once per model and remembered."""
@@ -1526,7 +1630,7 @@ class Handler(BaseHTTPRequestHandler):
                 return False
         return seen[name]
 
-    def ai_warm(self):
+    def ai_warm(self, guest=None):
         """Start loading a model and answer at once. A big model takes minutes to load from disk, longer
         than a phone keeps one request open, so the page asks for this, then checks /api/models until
         the model shows as loaded, and only then sends the chat."""
@@ -1535,6 +1639,11 @@ class Handler(BaseHTTPRequestHandler):
             model = str(json.loads(self.rfile.read(min(n, 4096)) or b"{}").get("model") or "")
         except (ValueError, AttributeError):
             return self.json({"error": "bad request"}, 400)
+        if guest:
+            try:
+                model = self.ai_only_model()
+            except (OSError, ValueError):
+                return self.json({"error": "Ollama isn't answering on the PC."}, 503)
         if not model:
             return self.json({"error": "bad request"}, 400)
         warming = self.app.__dict__.setdefault("ai_warming", {})
@@ -1553,10 +1662,11 @@ class Handler(BaseHTTPRequestHandler):
             threading.Thread(target=load, daemon=True).start()
         self.json({"ok": True})
 
-    def ai_chat(self):
-        self.app.ai_last_chat = time.time()  # the preloader keeps the model while chats come in
+    def ai_chat(self, guest=None):
+        if not guest:
+            self.app.ai_last_chat = time.time()  # the preloader keeps the model while donald's chats come in
         n = int(self.headers.get("Content-Length") or 0)
-        if n > AI_MAX_BODY:
+        if n > (AI_GUEST_BODY if guest else AI_MAX_BODY):
             return self.json({"error": "that's too much to send at once. try smaller files, or start a new chat."}, 413)
         try:
             data = json.loads(self.rfile.read(n) or b"{}")
@@ -1580,12 +1690,60 @@ class Handler(BaseHTTPRequestHandler):
         payload = {"model": model, "messages": messages, "stream": True}
         if isinstance(data.get("think"), bool):
             payload["think"] = data["think"]
+        if guest:
+            try:
+                model = payload["model"] = self.ai_only_model()
+            except (OSError, ValueError):
+                return self.json({"error": "Ollama isn't answering on the PC."}, 503)
+            payload["think"] = False
+            payload["options"] = {"num_predict": AI_GUEST_TOKENS}
+            if not data.get("naming"):  # the page also asks for a title after a first reply; that isn't a message
+                item = self.app.ai_invites.valid(guest)
+                if item and not item["uses"]:
+                    self.app.activity.add("ai-invite-used", name=item["note"] or "ai invite", **self.where())
+                self.app.ai_invites.used(guest)
         # Server-sent events, so Cloudflare passes each piece along as it comes instead of holding the reply.
         # They start right away: a big model can take minutes to load from disk, and Cloudflare drops a
         # request that sends nothing for 100 seconds, so a comment line goes out every 15 seconds meanwhile.
         self.head(200, "text/event-stream; charset=utf-8", extra={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
         self.close_connection = True
-        opened = {}
+        if not guest:
+            with self.app.ai_count:
+                self.app.ai_owner_chats += 1
+            try:
+                return self.ai_stream(payload)
+            finally:
+                with self.app.ai_count:
+                    self.app.ai_owner_chats -= 1
+        if not self.ai_wait_turn(guest):
+            return
+        try:
+            self.ai_stream(payload, guest)
+        finally:
+            self.app.ai_turn.release()
+
+    def ai_wait_turn(self, guest):
+        """Hold a friend's chat until no other friend's reply, and none of donald's, is running.
+        True once it's their turn; False if they left, or were locked out while waiting."""
+        ticks = 0
+        try:
+            while True:
+                if not self.ai_guest_ok(guest):
+                    self.wfile.write(b"data: " + json.dumps({"error": "this chat was closed by donald."}).encode() + b"\n\n")
+                    return False
+                if not self.app.ai_owner_chats and self.app.ai_turn.acquire(timeout=1):
+                    return True
+                if ticks % 5 == 0:
+                    self.wfile.write(b": queued\n\n")
+                    self.wfile.flush()
+                ticks += 1
+                if self.app.ai_owner_chats:
+                    time.sleep(1)
+        except OSError:
+            return False
+
+    def ai_stream(self, payload, guest=None):
+        model, opened = payload["model"], {}
 
         def connect():
             try:
@@ -1622,6 +1780,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             with up:
                 for line in up:
+                    if guest and not self.ai_guest_ok(guest):
+                        line = json.dumps({"error": "this chat was closed by donald."}).encode()
+                        self.wfile.write(b"data: " + line + b"\n\n")
+                        break
                     line = line.strip()
                     if line.startswith(b'{"error"'):
                         try:
@@ -1634,8 +1796,14 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass  # the page hit stop or went away: closing our end tells Ollama to stop too
 
+    def list_ai_invites(self):
+        rows = [{"token": t, "code": self.ai_code(t), "url": self.ai_invite_url(t), "live": Invites.live(i), **i}
+                for t, i in self.app.ai_invites.all().items()]
+        rows.sort(key=lambda r: -r["created"])
+        self.json({"invites": rows, "on": bool(self.app.cfg["ai_guests"])})
+
     def list_invites(self):
-        rows = [{"token": t, "code": t, "url": self.invite_url(t), "live": i["expires"] > time.time(), **i}
+        rows = [{"token": t, "code": t, "url": self.invite_url(t), "live": Invites.live(i), **i}
                 for t, i in self.app.invites.all().items()]
         rows.sort(key=lambda r: -r["created"])
         self.json({"invites": rows, "host": self.app.cfg["play_host"], "sim_linked": sim_access(self.app.cfg) is not None})

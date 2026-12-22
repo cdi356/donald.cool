@@ -160,12 +160,16 @@ body.ai { padding-bottom: 0; }
 #shade { position: fixed; z-index: 19; inset: 0; background: rgba(0, 0, 0, .6); }
 .chatlist { overflow-y: auto; min-height: 0; }
 #recent { flex: 1; }
-.chatlist button { display: block; width: 100%; text-align: left; background: none; border: 0; padding: .25em .5ch; cursor: pointer; color: #fff; }
-.chatlist button:hover, .chatlist button:focus-visible { background: #002; outline: none; }
-.chatlist button[aria-current="true"] { background: #00f; }
+.chatlist .open { display: block; width: 100%; text-align: left; background: none; border: 0; padding: .25em .5ch; cursor: pointer; color: #fff; }
+.chatlist .open:hover, .chatlist .open:focus-visible { background: #002; outline: none; }
+.chatlist .chat { margin-bottom: .3em; }
+.chatlist .on, .chatlist .on .open { background: #00f; }
+.chatlist .link { font-size: .8em; padding: .2em .6ch .4em; }
+.chatlist .link:not(:hover, :focus-visible) { color: #f44; }
+.chatlist .on .link:not(:hover, :focus-visible) { color: #fff; }
 .chatlist .t { display: block; color: #ff0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chatlist .d { display: block; color: #555; font-size: .8em; }
-.chatlist button[aria-current="true"] .d { color: #ccc; }
+.chatlist .on .d { color: #ccc; }
 #archive { border-top: 2px solid #00f; padding-top: .3em; max-height: 50%; display: flex; flex-direction: column; }
 #archive[open] { min-height: 30%; }
 #archive summary { cursor: pointer; color: #f0f; }

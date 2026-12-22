@@ -95,9 +95,23 @@ function title(c) {
 }
 
 function item(c) {
-    return el("button", { type: "button", "aria-current": c === chat ? "true" : "false", onclick: () => pick(c) },
-        el("span", { class: "t" }, title(c)),
-        el("span", { class: "d" }, when(c.updated)));
+    return el("div", { class: "chat" + (c === chat ? " on" : "") },
+        el("button", { class: "open", type: "button", "aria-current": c === chat ? "true" : "false", onclick: () => pick(c) },
+            el("span", { class: "t" }, title(c)),
+            el("span", { class: "d" }, when(c.updated))),
+        chats.includes(c)   // a new chat with nothing in it has nothing to delete
+            ? el("button", { class: "link red", type: "button", "aria-label": `delete ${title(c)}`, onclick: () => remove(c) }, "delete")
+            : null);
+}
+
+function remove(c) {
+    if (running && c === chat) return void (notice.textContent = "stop the reply first, then delete the chat.");
+    if (!chats.includes(c) || !confirm(`delete "${title(c)}"?`)) return;
+    chats = chats.filter((x) => x !== c);
+    if (c !== chat) return save();   // the chat on screen stays
+    chat = chats[0] || null;
+    save();
+    chat ? showChat() : newChat();
 }
 
 function listChats() {
@@ -351,6 +365,11 @@ async function models() {
         if (r.status === 401) return void (location.href = "/");
         const d = await r.json();
         if (!r.ok) throw new Error(d.error || "the PC isn't answering.");
+        if (d.guest) {   // a friend: no links to the console, and speed first
+            document.querySelectorAll(".owner").forEach((a) => { a.hidden = true; });
+            $("home").href = "https://donald.cool";
+            thinkBtn.hidden = true;
+        }
         if (!d.models.length) {
             state.textContent = "no models";
             state.className = "red";
@@ -395,6 +414,7 @@ async function stream(body, signal, onPart) {
         while ((cut = buf.indexOf("\n\n")) >= 0) {
             const line = buf.slice(0, cut);
             buf = buf.slice(cut + 2);
+            if (line.startsWith(": queued")) onPart(null, "queued");     // a friend waiting for someone else's reply
             if (line.startsWith(": loading")) onPart(null, "loading");   // big models take minutes from disk
             if (!line.startsWith("data: ")) continue;
             const d = JSON.parse(line.slice(6));
@@ -417,7 +437,7 @@ async function nameChat(c) {
         `Assistant: ${split(answer).content.slice(0, 1500)}`;
     let text = "";
     try {
-        await stream({ model: c.model, think: false, messages: [{ role: "user", content: ask }] }, undefined,
+        await stream({ model: c.model, think: false, naming: true, messages: [{ role: "user", content: ask }] }, undefined,
             (d) => { text += d?.message?.content || ""; });
     } catch {
         return;
@@ -442,12 +462,13 @@ async function warmUp(model, signal, onWait) {
         const r = await fetch("/api/models", { cache: "no-store", signal });
         if (r.status === 401) location.href = "/";
         const d = await r.json();
+        if (r.status === 403) throw Object.assign(new Error(d.error), { closed: true });   // paused for friends
         return (d.loaded || []).includes(model);
     };
     try {
         if (await loadedNow()) return;
     } catch (e) {
-        if (e.name === "AbortError") throw e;
+        if (e.name === "AbortError" || e.closed) throw e;
     }
     const post = () => fetch("/api/warm", { method: "POST", headers: { "Content-Type": "application/json", "X-Elu": "1" },
         body: JSON.stringify({ model }), signal });
@@ -464,7 +485,7 @@ async function warmUp(model, signal, onWait) {
                 await post();
             }
         } catch (e) {
-            if (e.name === "AbortError") throw e;   // otherwise the phone was asleep or offline: keep waiting
+            if (e.name === "AbortError" || e.closed) throw e;   // otherwise the phone was asleep or offline: keep waiting
         }
     }
     throw new Error("the model didn't finish loading in 20 minutes. try again, or pick a smaller model.");
@@ -536,7 +557,7 @@ async function answer() {
         started = performance.now();
         const history = chat.messages.slice(0, -1).filter((m) => !m.error).map(forModel);
         const d = await stream({ model: chat.model, messages: history, think: thinkOn() }, running.signal, (d, loading) => {
-            if (loading) return void (state.textContent = "loading model");
+            if (loading) return void (state.textContent = loading === "queued" ? "waiting your turn" : "loading model");
             reply.content += d.message?.content || "";
             reply.thinking += d.message?.thinking || "";
             if (reply.content || reply.thinking) state.textContent = "talking";
@@ -545,7 +566,8 @@ async function answer() {
         if (d) {
             const secs = (d.eval_duration || 0) / 1e9;
             reply.meta = `${d.eval_count || 0} tokens` + (secs ? `, ${(d.eval_count / secs).toFixed(1)}/s` : "") +
-                `, ${((performance.now() - started) / 1000).toFixed(1)}s`;
+                `, ${((performance.now() - started) / 1000).toFixed(1)}s` +
+                (d.done_reason === "length" ? ". it hit the length limit: say \"go on\" for more" : "");
         }
     } catch (e) {
         if (e.name === "AbortError") reply.meta = "stopped.";
@@ -595,13 +617,7 @@ prompt.addEventListener("input", grow);
 
 $("new").addEventListener("click", newChat);
 $("new-key").addEventListener("click", (e) => { e.preventDefault(); newChat(); });
-$("del").addEventListener("click", () => {
-    if (running || !chat.messages.length || !confirm("delete this chat?")) return;
-    chats = chats.filter((c) => c !== chat);
-    chat = chats[0] || null;
-    save();
-    chat ? showChat() : newChat();
-});
+$("del").addEventListener("click", () => remove(chat));
 // Speed first: thinking is off unless you switch it on (a thought adds 20-50 s on this PC); it stays folded
 const THINK = "elu-ai-think";
 const thinkOn = () => localStorage.getItem(THINK) === "1";
