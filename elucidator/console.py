@@ -82,6 +82,7 @@ DEFAULTS = {
     "ai_preload": "",  # model to keep loaded while nobody is at the PC, so chats answer at once; blank = off
     "ai_preload_idle": 10,  # minutes without mouse or keyboard input before it loads
     "ollama_autostart": True,  # start Ollama with the console, and again if it stops
+    "ai_ram_buffer": 2,  # GB of RAM kept free while you're at the PC: below it, the AI model is unloaded; 0 = off
     "roots": {},
     "session_days": 30,
     "password_hash": "",
@@ -780,8 +781,9 @@ class Monitor(threading.Thread):
 
 # ---------------------------------------------------------------- the web server
 
-def idle_seconds():
-    """Seconds since the last mouse or keyboard input on this PC, or None if it can't tell."""
+def input_idle_seconds():
+    """Seconds since the last mouse or keyboard input in this process's own Windows session, or None.
+    In the background session (session 0), where the console runs, this never sees you: use idle_seconds()."""
     if not WINDOWS:
         return None
     import ctypes
@@ -796,16 +798,58 @@ def idle_seconds():
     return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000
 
 
+def own_session():
+    """This process's Windows session: 0 is the background session, where nobody's mouse and keyboard are."""
+    if not WINDOWS:
+        return None
+    import ctypes
+    sid = ctypes.c_ulong()
+    if ctypes.windll.kernel32.ProcessIdToSessionId(os.getpid(), ctypes.byref(sid)):
+        return sid.value
+    return None
+
+
+DESK_PATH = DATA / "desk.json"
+NOBODY = 10 ** 9  # "idle" when nobody is signed in at all
+
+
+def desk_report(max_age=90):
+    """What the desk helper (desk.py, in your own session) last wrote, if it's recent."""
+    d = load_json(DESK_PATH, {})
+    if isinstance(d.get("at"), (int, float)) and 0 <= time.time() - d["at"] < max_age:
+        return d
+    return None
+
+
+def idle_seconds():
+    """Seconds since someone last used the mouse or keyboard at the PC, from the desk helper.
+    Without a recent report: in a desktop session, ask Windows directly; in the background session,
+    nobody is signed in (the helper starts at sign-in), so the PC counts as unattended."""
+    d = desk_report()
+    if d is not None and isinstance(d.get("idle"), (int, float)):
+        return d["idle"] + (time.time() - d["at"])
+    if own_session() not in (0, None):
+        return input_idle_seconds()
+    return NOBODY if WINDOWS else None
+
+
+def available_ram():
+    """Bytes of RAM free for programs to use right now, or None."""
+    return psutil.virtual_memory().available if psutil else None
+
+
 class OllamaKeeper(threading.Thread):
     """Starts Ollama along with the console, and starts it again if it stops, so the AI page always has it.
 
-    Only when ollama_url points at this PC. It launches Ollama's tray app (which runs the server), or
-    `ollama serve` if the app isn't installed, with OLLAMA_MODELS taken from your Windows user settings
-    so the models are found even if the console started before that was set."""
+    Only when ollama_url points at this PC. While you're signed in, the desk helper (desk.py) does this
+    from your own session with Ollama's tray app, which the background session can't open. When nobody is
+    signed in, the console starts `ollama serve` itself. Either way OLLAMA_MODELS comes from your Windows
+    user settings, so the models are found."""
 
-    def __init__(self, app):
+    def __init__(self, app, from_desk=False):
         super().__init__(daemon=True)
         self.app = app
+        self.from_desk = from_desk
         self.started_at = 0
         self.down_since = None
 
@@ -835,29 +879,33 @@ class OllamaKeeper(threading.Thread):
                     env["OLLAMA_MODELS"] = winreg.QueryValueEx(key, "OLLAMA_MODELS")[0]
             except OSError:
                 pass
-        app_exe = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama" / "ollama app.exe"
-        if WINDOWS and app_exe.exists():
-            cmd = [str(app_exe)]
+        folder = Path(os.environ.get("LOCALAPPDATA", "")) / "Programs" / "Ollama"
+        if WINDOWS and self.from_desk and (folder / "ollama app.exe").exists():
+            cmd = [str(folder / "ollama app.exe")]   # the tray app, in your session
+        elif WINDOWS and (folder / "ollama.exe").exists():
+            cmd = [str(folder / "ollama.exe"), "serve"]
         elif shutil.which("ollama"):
             cmd = [shutil.which("ollama"), "serve"]
         else:
             print("ollama isn't installed, so the AI page has nothing to talk to")
             return
         flags = NO_WINDOW | getattr(subprocess, "DETACHED_PROCESS", 0)
-        opts = dict(env=env, cwd=str(app_exe.parent) if app_exe.exists() else None,
+        opts = dict(env=env, cwd=str(folder) if folder.exists() else None,
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             # Leave the scheduled task's job, so restarting the console doesn't take Ollama down with it
             subprocess.Popen(cmd, creationflags=flags | getattr(subprocess, "CREATE_BREAKAWAY_FROM_JOB", 0), **opts)
         except OSError:
             subprocess.Popen(cmd, creationflags=flags, **opts)
-        print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} started Ollama")
+        print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} started Ollama ({Path(cmd[0]).name})")
 
     def tick(self):
         cfg = self.app.cfg
         host = urllib.parse.urlparse(str(cfg["ollama_url"])).hostname or ""
         if not cfg.get("ollama_autostart", True) or host not in ("127.0.0.1", "localhost", "::1"):
             return
+        if not self.from_desk and desk_report() is not None:
+            return  # someone is signed in: the desk helper looks after Ollama from their session
         now = time.time()
         if self.answering():
             self.down_since = None
@@ -866,7 +914,7 @@ class OllamaKeeper(threading.Thread):
         if now - self.started_at < 120:
             return  # we just started it: give it a moment
         if self.running() and now - self.down_since < 180:
-            return  # it's there and probably still starting up (at logon, say)
+            return  # it's there and probably still starting up (at sign-in, say)
         self.started_at = now
         self.launch()
 
@@ -880,12 +928,14 @@ class OllamaKeeper(threading.Thread):
 
 
 class Preloader(threading.Thread):
-    """Keeps the AI model loaded while nobody is at the PC, so a chat from the phone answers at once.
+    """Keeps the AI model loaded while nobody is at the PC, so a chat from the phone answers at once,
+    and gives the memory back when you are.
 
     A big model takes minutes to load from disk. When there has been no mouse or keyboard input for
     ai_preload_idle minutes (and the GPU isn't busy, e.g. with a game on a controller), this loads
     "ai_preload" and tells Ollama to keep it. Once someone is back at the PC, Ollama is told to let it
-    go 10 minutes later, unless a chat came in recently, so the memory is free for other things."""
+    go 10 minutes later, unless a chat came in recently. And while someone is at the PC, if free RAM
+    drops under ai_ram_buffer GB, any loaded model is unloaded at once so the PC stays quick."""
 
     RELEASE = "10m"
 
@@ -895,11 +945,12 @@ class Preloader(threading.Thread):
         self.pinned = None      # the model we asked Ollama to keep
         self.loading = False
 
-    def ollama(self, payload, timeout):
-        url = str(self.app.cfg["ollama_url"]).rstrip("/") + "/api/generate"
-        req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"})
+    def ollama(self, payload, timeout, path="/api/generate"):
+        url = str(self.app.cfg["ollama_url"]).rstrip("/") + path
+        data = json.dumps(payload).encode() if payload is not None else None
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
-            r.read()
+            return r.read()
 
     def load(self, model):
         try:
@@ -912,12 +963,36 @@ class Preloader(threading.Thread):
         finally:
             self.loading = False
 
+    def loaded(self):
+        try:
+            return [m.get("name") for m in json.loads(self.ollama(None, 5, "/api/ps")).get("models") or []]
+        except (OSError, ValueError):
+            return []
+
+    def make_room(self):
+        """At the PC and short of RAM: unload whatever model is loaded, now."""
+        buffer = float(self.app.cfg.get("ai_ram_buffer", 2) or 0) * 1024 ** 3
+        free = available_ram()
+        if not buffer or free is None or free >= buffer:
+            return
+        if time.time() - getattr(self.app, "ai_last_chat", 0) < 120:
+            return  # mid-chat: let it finish
+        for name in self.loaded():
+            try:
+                self.ollama({"model": name, "keep_alive": 0}, timeout=30)
+                print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {free / 1024 ** 3:.1f} GB free with you at the PC: unloaded {name}")
+            except OSError:
+                pass
+        self.pinned = None
+
     def tick(self):
         cfg = self.app.cfg
         model = str(cfg.get("ai_preload") or "")
         idle = idle_seconds()
         if idle is None:
             return
+        if idle < 300:
+            self.make_room()
         away = model and idle >= float(cfg.get("ai_preload_idle") or 10) * 60
         if away:
             gpus = query_gpus() or []

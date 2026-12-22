@@ -96,6 +96,11 @@ console password, and friends get in with an invite you make on page 480.
   no mouse or keyboard input, the console loads it and keeps it, so a chat from your phone answers at once.
   It holds off while the GPU is busy (a game on a controller), and 10 minutes after you're back at the PC
   it lets the model go again, unless you've been chatting. The console log notes each load and release.
+- **RAM buffer:** while you're at the PC, if free RAM drops under `"ai_ram_buffer"` GB (2), any loaded model
+  is unloaded straight away so the PC stays quick (`0` turns this off). It waits if a chat is mid-reply.
+- **The desk helper** (`desk.py`, the "Elucidator Desk" task, started when you sign in) is how the console
+  knows you're at the PC: the console runs in Windows' background session, which can't see your mouse and
+  keyboard. It writes `data/desk.json` every 15 seconds. Without it, the console treats the PC as unattended.
 - **Friends:** page 480 makes an invite that lasts a day, a week, a month, or until you end it. Send the link, or
   the code (like `ABCD-EFGH`) to type at ai.donald.cool; capitals and the dash don't matter. It opens the chat
   and nothing else. Make one per friend: anyone who has it can use it. **end now** locks that
@@ -109,8 +114,8 @@ console password, and friends get in with an invite you make on page 480.
   - Their chats are saved in their own browser. You see how many messages each invite sent, not what they say.
 - Ollama stays private: it listens on 127.0.0.1:11434 (its default), and only the console talks to it.
   Don't set `OLLAMA_HOST=0.0.0.0`. If Ollama runs somewhere else, set `"ollama_url"`.
-- **Ollama starts with the console**, and the console starts it again within a couple of minutes if it
-  stops. Turn that off with `"ollama_autostart": false`. If the page says **offline** for longer than
+- **Ollama starts with the console**, and is started again within a couple of minutes if it stops: by the
+  desk helper (Ollama's tray app) while you're signed in, or by the console (`ollama serve`) when nobody is. Turn that off with `"ollama_autostart": false`. If the page says **offline** for longer than
   that, open Ollama from the Start menu (it sits in the tray) and check the console log.
 
 ## How it fits together
