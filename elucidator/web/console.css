@@ -165,7 +165,8 @@ body.ai { padding-bottom: 0; }
 .chatlist .chat { margin-bottom: .3em; }
 .chatlist .on, .chatlist .on .open { background: #00f; }
 .chatlist .link { font-size: .8em; padding: .2em .6ch .4em; }
-.chatlist .on .link { color: #fff; }
+.chatlist .link:not(:hover, :focus-visible) { color: #f44; }
+.chatlist .on .link:not(:hover, :focus-visible) { color: #fff; }
 .chatlist .t { display: block; color: #ff0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chatlist .d { display: block; color: #555; font-size: .8em; }
 .chatlist .on .d { color: #ccc; }
