@@ -696,9 +696,11 @@ async function showAiInvites() {
             const inv = await api("/api/ai-invites", { hours: Number(hours.value), note: note.value });
             await showAiInvites();
             $("ai-invite-new").replaceChildren(
-                el("p", { class: "gap green" }, "invite ready. send this link:"),
+                el("p", { class: "gap green" }, "invite ready. send the link, or the code to type at ai.donald.cool:"),
+                el("p", { class: "invite-code" }, inv.code),
                 el("p", { class: "yellow wrap" }, inv.url),
-                el("button", { class: "btn", onclick: () => copyText(inv.url, notice) }, "copy link"));
+                el("button", { class: "btn", onclick: () => copyText(inv.url, notice) }, "copy link"),
+                el("button", { class: "btn alt", onclick: () => copyText(inv.code, notice) }, "copy code"));
             copyText(inv.url, notice);
         } catch (e) { fail(e); }
     };
@@ -711,12 +713,15 @@ async function showAiInvites() {
     };
     const now = Date.now() / 1000;
     const list = d.invites.map((i) => el("div", { class: "panel" },
-        el("p", { class: "row" }, el("span", { class: "grow " + (i.live ? "" : "dim") }, i.note || "ai invite")),
+        el("p", { class: "row" }, el("span", { class: "grow " + (i.live ? "" : "dim") }, i.note || "ai invite"),
+            el("span", { class: i.live ? "green" : "dim" }, i.code)),
         el("p", { class: "row" },
             !i.live ? el("span", { class: "red" }, "ended")
                 : el("span", { class: "green" }, i.expires ? "ends in " + duration(i.expires - now) : "never ends"),
             el("span", { class: "dim" }, i.uses ? `${i.uses} message${i.uses === 1 ? "" : "s"}, last ${stamp(i.last)}` : "not used yet")),
         el("p", {},
+            i.live ? el("button", { class: "link", onclick: () => copyText(i.code, notice) }, "copy code") : null,
+            i.live ? " " : null,
             i.live ? el("button", { class: "link", onclick: () => copyText(i.url, notice) }, "copy link") : null,
             i.live ? " " : null,
             el("button", {
@@ -731,8 +736,8 @@ async function showAiInvites() {
             el("span", { class: "dim" }, d.on ? "invited friends can chat" : "friends can't chat, their invites are kept")),
         el("button", { class: "btn " + (d.on ? "red" : ""), onclick: power }, d.on ? "pause friends" : "let friends chat"),
         el("p", { class: "gap yellow" }, "invite a friend to the ai chat"),
-        el("p", { class: "dim wrap" }, "a link opens the chat and nothing else: no console, no stats, no files. " +
-            "make one per friend, since anyone who has a link can use it."),
+        el("p", { class: "dim wrap" }, "an invite opens the chat and nothing else: no console, no stats, no files. " +
+            "make one per friend, since anyone who has it can use it."),
         el("label", { class: "field" }, el("span", {}, "lasts"), hours),
         el("label", { class: "field" }, el("span", {}, "for"), note),
         el("button", { class: "btn", onclick: make }, "make invite"),

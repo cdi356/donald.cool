@@ -19,9 +19,15 @@
 <main>
     <img class="logo" src="/__elu/static/logo.svg" alt="donald.cool">
     <h2>elucidator ai <small class="red">invite only</small></h2>
-    <p class="wrap">a chat with the models running on donald's home PC. got an invite? open the link donald sent you.</p>
+    <p class="wrap">a chat with the models running on donald's home PC. it's invite only.</p>
+    <form action="/join" method="get" class="gap">
+        <label class="yellow" for="code">enter code</label><br>
+        <input class="big code" id="code" name="code" placeholder="ABCD-EFGH" autocomplete="off" autocapitalize="characters"
+               spellcheck="false" enterkeyhint="go" maxlength="20" required>
+        <button class="btn big-btn">open chat</button>
+    </form>
     <p id="why" class="red wrap gap" role="status"></p>
-    <p class="gap"><a class="btn" href="https://pc.donald.cool/ai-pass">donald? log in</a></p>
+    <p class="gap"><a class="btn alt" href="https://pc.donald.cool/ai-pass">console login</a></p>
 </main>
 
 <p id="notice" role="status"></p>

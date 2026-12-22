@@ -74,9 +74,9 @@ You don't need `host.py` any more: the console runs the sim's server itself and 
 ## AI chat (ai.donald.cool)
 
 A chat page for the models **Ollama** runs on Elucidator. It's locked: you get in with the
-console password, and friends get in with a link you make on page 480.
+console password, and friends get in with an invite you make on page 480.
 
-- **Open it:** page 470 on the console (or type 470), or go to ai.donald.cool and tap **log in**.
+- **Open it:** page 470 on the console (or type 470), or go to ai.donald.cool and tap **console login**.
   The pass lasts 30 days in that browser.
 - **Models:** the page lists every model you've pulled, with `*` next to ones already loaded on the GPU.
   Pull more in PowerShell with `ollama pull <name>` and reload the page. Set the one it starts on with
@@ -95,8 +95,9 @@ console password, and friends get in with a link you make on page 480.
   no mouse or keyboard input, the console loads it and keeps it, so a chat from your phone answers at once.
   It holds off while the GPU is busy (a game on a controller), and 10 minutes after you're back at the PC
   it lets the model go again, unless you've been chatting. The console log notes each load and release.
-- **Friends:** page 480 makes an invite link that lasts a day, a week, a month, or until you end it. It opens
-  the chat and nothing else. Make one per friend: anyone who has the link can use it. **end now** locks that
+- **Friends:** page 480 makes an invite that lasts a day, a week, a month, or until you end it. Send the link, or
+  the code (like `ABCD-EFGH`) to type at ai.donald.cool; capitals and the dash don't matter. It opens the chat
+  and nothing else. Make one per friend: anyone who has it can use it. **end now** locks that
   friend out straight away, even mid-reply, and **pause friends** stops them all but keeps their invites.
   Changing the password doesn't end invites.
   - Friends get one model, `"ai_guest_model"` (blank means `ai_preload`, then `ai_model`), with thinking off

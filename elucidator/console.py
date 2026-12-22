@@ -868,7 +868,8 @@ class App:
         self._cfg, self._mtime = None, None
         self.shares = Shares()
         self.invites = Invites(INVITES_PATH)
-        self.ai_invites = Invites(AI_INVITES_PATH, length=12)  # sent as a link, so long enough not to guess
+        self.ai_invites = Invites(AI_INVITES_PATH, length=8)  # these can last forever, so longer than the sim's
+        self.ai_code_flood = Limiter(tries=300)  # wrong ai codes from everyone together
         self.ai_turn = threading.Lock()  # friends' chats take turns, one reply at a time
         self.ai_owner_chats = 0          # donald's replies in progress; friends wait for these too
         self.ai_count = threading.Lock()
@@ -1151,7 +1152,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"error": "bad settings"}, 400)
             token, item = self.app.ai_invites.create(hours, data.get("note", ""))
             self.app.activity.add("ai-invite-made", name=item["note"] or "ai invite", **self.where())
-            return self.json({"token": token, "url": self.ai_invite_url(token), **item})
+            return self.json({"token": token, "code": self.ai_code(token), "url": self.ai_invite_url(token), **item})
         if post and path == "/api/ai-invites/revoke":
             item = self.app.ai_invites.revoke(str(self.body().get("token", "")))
             if item:
@@ -1487,21 +1488,28 @@ class Handler(BaseHTTPRequestHandler):
         ok = kind.isdigit() and int(kind) > time.time() and hmac.compare_digest(rest, sign(self.app.cfg["secret"], f"ai|{kind}"))
         return ("owner", None) if ok else (None, None)
 
+    @staticmethod
+    def ai_code(token):
+        """The code as people read and type it: ABCD-EFGH. The dash and capitals are optional."""
+        return f"{token[:4]}-{token[4:]}".upper()
+
     def ai_invite_url(self, token):
         return f"https://{self.app.cfg['ai_host']}/join/{token}"
 
     def ai_join(self, raw, role):
-        """A friend opened their invite link: this browser gets into the chat, and only the chat."""
+        """A friend typed their code or opened their link: this browser gets into the chat, and only the chat."""
         if role == "owner":
             return self.redirect("/")  # donald trying the link out keeps his own pass
         ip = self.client_ip()
-        if self.app.code_limiter.blocked(ip):
+        if self.app.code_limiter.blocked(ip) or self.app.ai_code_flood.blocked("all"):
             return self.redirect("/?wait=1")
         token = normalize_code(raw)
         item = self.app.ai_invites.valid(token)
         if not item:
             self.app.code_limiter.fail(ip)
+            self.app.ai_code_flood.fail("all")
             return self.redirect("/?bad=1")
+        self.app.code_limiter.clear(ip)
         age = item["expires"] - int(time.time()) if item["expires"] else 365 * 86400
         self.send(303, extra={"Location": "/", "Set-Cookie":
                               f"{AI_COOKIE}=inv.{token}; Path=/; Max-Age={age}; HttpOnly; Secure; SameSite=Lax"})
@@ -1554,6 +1562,8 @@ class Handler(BaseHTTPRequestHandler):
         m = re.fullmatch(r"/join/([^/]{4,40})/?", path)
         if m and get:
             return self.ai_join(m.group(1), role)
+        if path == "/join" and get:  # the code box on the locked page
+            return self.ai_join(query.get("code", ""), role)
         if not role:
             if get and path == "/":
                 return self.static("ai-locked.html")
@@ -1787,7 +1797,7 @@ class Handler(BaseHTTPRequestHandler):
             pass  # the page hit stop or went away: closing our end tells Ollama to stop too
 
     def list_ai_invites(self):
-        rows = [{"token": t, "url": self.ai_invite_url(t), "live": Invites.live(i), **i}
+        rows = [{"token": t, "code": self.ai_code(t), "url": self.ai_invite_url(t), "live": Invites.live(i), **i}
                 for t, i in self.app.ai_invites.all().items()]
         rows.sort(key=lambda r: -r["created"])
         self.json({"invites": rows, "on": bool(self.app.cfg["ai_guests"])})
