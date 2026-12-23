@@ -205,6 +205,8 @@ body.ai { padding-top: 0; }
 .ask textarea:focus { outline: none; border-color: #0f0; }
 .ask .btn { margin: 0; }
 .ask + #notice { margin-top: 0; }
+.embed { display: block; width: 100%; height: 152px; border: 0; border-radius: 12px; margin: .6em 0; background: #111; }
+
 /* the way back to the console, at the top of every console page */
 .back { margin-top: .8em; }
 .back + h2 { margin-top: .4em; }
@@ -244,7 +246,7 @@ body.ai { padding-top: 0; }
   .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4ch; align-items: start; }
   .cols > div + div { margin-top: 0; }
   .console:not(.overview) #links { display: grid; grid-template-columns: repeat(auto-fill, minmax(34ch, 1fr)); gap: 0 3ch; }
-  .console:not(.overview) :is(#sim, #aiinvites, section[data-page="490"]) { max-width: 60ch; }
+  .console:not(.overview) :is(#sim, #aiinvites, #sotd, section[data-page="490"]) { max-width: 60ch; }
 
   /* page 400, the console view: every page at once, each in its own panel that scrolls inside */
   .overview main { display: grid; gap: 1em 2ch; padding-top: .6em; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 20em; }

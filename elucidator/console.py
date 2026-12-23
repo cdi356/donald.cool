@@ -51,6 +51,7 @@ INVITES_PATH = DATA / "invites.json"
 AI_INVITES_PATH = DATA / "ai-invites.json"
 AI_FILES_PATH = DATA / "ai-files.json"
 ACTIVITY_PATH = DATA / "activity.jsonl"
+SOTD_PATH = DATA / "sotd.json"
 LOCAL_KEY_PATH = DATA / "local.key"
 
 COOKIE = "elu"
@@ -108,6 +109,7 @@ AUDIO_TYPES = {
 
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+CONSOLE_CSP = CSP + "; frame-src https://open.spotify.com"  # page 485 previews the song of the day
 
 
 # ---------------------------------------------------------------- files on disk
@@ -321,6 +323,34 @@ class Shares:
     def all(self):
         with self.lock:
             return {t: dict(s) for t, s in self.items.items()}
+
+
+class SongOfTheDay:
+    """One Spotify song for donald.cool's front page. It's only good for the day it was set, by this PC's clock."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.item = load_json(SOTD_PATH, {})
+
+    @staticmethod
+    def track_id(text):
+        """The track in a Spotify link, embed code or spotify:track: address, or None."""
+        m = re.search(r"(?:open\.spotify\.com/(?:intl-[a-z-]+/)?(?:embed/)?track/|spotify:track:)([A-Za-z0-9]{22})(?![A-Za-z0-9])",
+                      str(text))
+        return m.group(1) if m else None
+
+    def set(self, track):
+        """Post a track for the rest of today, or None to take today's down."""
+        with self.lock:
+            self.item = {"track": track, "day": time.strftime("%Y-%m-%d")} if track else {}
+            save_json(SOTD_PATH, self.item)
+
+    def today(self):
+        now = time.localtime()
+        midnight = time.mktime((now.tm_year, now.tm_mon, now.tm_mday + 1, 0, 0, 0, 0, 0, -1))
+        with self.lock:
+            track = self.item.get("track") if self.item.get("day") == time.strftime("%Y-%m-%d", now) else None
+        return {"track": track, "resets_in": max(0, round(midnight - time.time()))}
 
 
 # Invite codes are 4 letters, easy to type on a VR keyboard. No I or O, which look like 1 and 0.
@@ -1037,6 +1067,7 @@ class App:
         self.ai_turn = threading.Lock()  # friends' chats take turns, one reply at a time
         self.ai_owner_chats = 0          # donald's replies in progress; friends wait for these too
         self.ai_count = threading.Lock()
+        self.sotd = SongOfTheDay()
         self.sim = SimRunner()
         self.activity = Activity()
         self.limiter = Limiter()
@@ -1145,7 +1176,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Security-Policy", CSP)
+        self.send_header("Content-Security-Policy", extra.pop("Content-Security-Policy", CSP))
         for k, v in extra.items():
             self.send_header(k, v)
         self.end_headers()
@@ -1161,11 +1192,11 @@ class Handler(BaseHTTPRequestHandler):
     def redirect(self, where):
         self.send(303, extra={"Location": where})
 
-    def static(self, name):
+    def static(self, name, extra=None):
         path = (WEB / name).resolve()
         if path.parent != WEB.resolve() or not path.is_file() or path.suffix not in STATIC_TYPES:
             return self.send(404, b"not found")
-        self.send(200, path.read_bytes(), STATIC_TYPES[path.suffix])
+        self.send(200, path.read_bytes(), STATIC_TYPES[path.suffix], extra)
 
     def body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -1216,6 +1247,8 @@ class Handler(BaseHTTPRequestHandler):
         # anyone
         if path == "/api/pulse" and get:
             return self.pulse()
+        if path == "/api/sotd" and get:
+            return self.public_json(self.app.sotd.today())
         if path.startswith("/static/") and get:
             return self.static(path[len("/static/"):])
         if path in ("/favicon.ico", "/favicon.png") and get:
@@ -1241,7 +1274,9 @@ class Handler(BaseHTTPRequestHandler):
         # owner only
         who = self.authed()
         if path == "/" and get:
-            return self.static("console.html") if who else self.redirect("/login")
+            if not who:
+                return self.redirect("/login")
+            return self.static("console.html", {"Content-Security-Policy": CONSOLE_CSP})
         if not path.startswith("/api/"):
             return self.send(404, b"not found")
         if not who:
@@ -1331,6 +1366,14 @@ class Handler(BaseHTTPRequestHandler):
             save_json(CONFIG_PATH, cfg)
             self.app.activity.add("ai-guests-on" if on else "ai-guests-off", **self.where())
             return self.json({"on": on})
+        if post and path == "/api/sotd":
+            link = str(self.body().get("link") or "").strip()
+            track = self.app.sotd.track_id(link)
+            if link and not track:
+                return self.json({"error": "that's not a spotify song link. use share > copy song link."}, 400)
+            self.app.sotd.set(track)
+            self.app.activity.add("sotd-set" if track else "sotd-cleared", **self.where())
+            return self.json(self.app.sotd.today())
         if post and path == "/api/shares/revoke":
             token = str(self.body().get("token", ""))
             item = self.app.shares.revoke(token)
@@ -1349,15 +1392,19 @@ class Handler(BaseHTTPRequestHandler):
 
     # -- public
 
+    def public_json(self, obj):
+        """Answer donald.cool's front page, which is on another address."""
+        extra = {"Vary": "Origin"}
+        origin = self.headers.get("Origin")
+        if origin in self.app.cfg["pulse_origins"]:
+            extra["Access-Control-Allow-Origin"] = origin
+        self.json(obj, extra=extra)
+
     def pulse(self):
         cfg = self.app.cfg
         if not cfg["public_pulse"]:
             return self.json({"error": "off"}, 404)
-        extra = {"Vary": "Origin"}
-        origin = self.headers.get("Origin")
-        if origin in cfg["pulse_origins"]:
-            extra["Access-Control-Allow-Origin"] = origin
-        self.json({"name": cfg["name"], **self.app.monitor.pulse(cfg.get("public_detail", True))}, extra=extra)
+        self.public_json({"name": cfg["name"], **self.app.monitor.pulse(cfg.get("public_detail", True))})
 
     def login(self):
         app, cfg, ip = self.app, self.app.cfg, self.client_ip()
