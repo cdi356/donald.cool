@@ -11,6 +11,8 @@
   "ai_model": "",
   "ai_system": "",
   "ai_files": true,
+  "ai_repos": "",
+  "ollama_key": "",
   "ai_guests": true,
   "ai_guest_model": "",
   "roots": {

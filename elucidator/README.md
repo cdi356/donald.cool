@@ -93,17 +93,26 @@ console password, and friends get in with an invite you make on page 480.
 - **Models:** the page lists every model you've pulled, with `*` next to ones already loaded on the GPU.
   Pull more in PowerShell with `ollama pull <name>` and reload the page. Set the one it starts on with
   `"ai_model"` in config.json (blank means the first in the list, or the last one you picked in that browser).
-- **Chats** are saved in that browser only, never on the PC. They're listed on the left (on a phone, swipe
-  right or tap ☰). After the first answer the model names each chat in a few words, with the day it was
-  last used underneath. **delete** under a chat removes it.
-  To rename a chat, click its title in the blue bar at the top and type, or use **rename** under it in the list. Chats left alone for 7 days move into **archive** at the bottom of the list.
-  Enter sends, Shift+Enter makes a new line (on a phone, use the send button). **stop** ends a reply
-  and tells Ollama to stop too.
+- **Your chats** are the same on every device you log in on: each browser keeps them, and the PC keeps a copy in
+  `data/ai-chats/` (plain text, not encrypted). If two devices changed the same chat while apart, both versions are kept.
+  Deleting a chat deletes it everywhere. **Friends' chats stay in their own browser.**
+- They're listed on the left (on a phone, swipe right or tap ☰). After the first answer the model names each chat.
+  To rename one, click its title in the blue bar and type, or use **rename**. **pin** keeps a chat on top.
+  **search chats** looks through names, messages and attached file names. Chats left alone for 7 days move into **archive**.
+  Enter sends, Shift+Enter makes a new line (on a phone, use the send button).
+- **Replies finish without you.** Close the page or let the phone sleep: the PC keeps writing, and the reply is there when
+  you're back, on any device. It waits in the PC's memory for a day, so restarting the console loses one that hasn't been
+  picked up. You can start another chat meanwhile. **stop** ends a reply and tells Ollama to stop too.
+- **edit** under a message you sent changes it and asks again; what came after it is replaced. **another answer** asks the
+  same thing again and keeps every version: ◄ and ► switch between them.
+- **The memory meter** over the message box shows how much of the model's memory the chat fills, and roughly how long a long
+  message takes to read. When a chat outgrows the memory, the oldest messages are left out, and the meter says so.
 - **The browser tab** says `thinking…` or `typing…` while a reply is on its way. If you're in another tab or window when
   it finishes, the title says `✓ done` and the browser shows a notification; click it to come back. The browser asks
   if that's OK the first time you send a message. Phones only get the title.
-- **Attach** with **+**, by pasting, or by dragging onto the page. Text and code files go into the message
-  as text, up to 512 KB each. Pictures only work with models that can see (marked `[sees]`); a model
+- **Attach** with **+**, by pasting, or by dragging onto the page: text, code, PDF and Word (.docx) files, and pictures.
+  They're opened in your browser, not on the PC. When a file is too long for the model's memory, choose which lines or
+  pages go. Scanned PDFs have no text to read. Pictures only work with models that can see (marked `[sees]`); a model
   downloaded as a .gguf needs its `mmproj` file imported alongside it for that.
 - Models that think out loud (qwen3, deepseek-r1 and similar) show their reasoning folded under **thought**.
 - `"ai_system"` in config.json adds a system prompt to every chat, e.g. `"keep answers short"`.
@@ -130,6 +139,20 @@ console password, and friends get in with an invite you make on page 480.
     (`.bat`, `.ps1`, `.js`, `.py`, and any type it doesn't know) has `.txt` added on the PC, so it opens in
     Notepad. The download has the real name.
   - It can't tell whether a script does what the model says. Read one before you run it.
+- **Preview:** a web page the AI made has a **preview** button that runs it beside the chat. It's sealed off: it can't reach
+  the chat, your login, the console or your files, and it can't send anything out.
+- **Repos (only you):** pick one under **repo**. The list is the folders in `Developer` in your user folder; set another with
+  `"ai_repos"`, or `"off"` to hide it.
+  - **files** opens the repo so you can tick what the AI should read with your next message.
+  - **find files: on** lets the AI search the repo and open files itself. It's slower, and only shows for models that can use tools.
+  - When it suggests a change you see the red and green lines. Nothing is saved until you press **apply**, and only if the file
+    hasn't changed since. **undo** puts the old version back, as long as the file hasn't changed again.
+  - Files git ignores are never shown to it, nor `.env` files, keys, the console's `config.json` or its `data` folder.
+  - It never runs anything. Read a change before you apply it, above all to a program that starts by itself, like this console.
+- **Projects (only you):** a project has its own instructions and repo. Pick one on the left to see only its chats; new chats join it.
+- **Web search (only you)** is off until you add a key: make a free account at ollama.com, create a key under Settings → Keys, and put
+  it in `config.json` as `"ollama_key": "..."`. Then switch on **web**. What the AI searches for, and the pages it opens, go
+  through Ollama's online service. It can only open pages from its own searches or links you typed.
 - **Friends:** page 480 makes an invite that lasts a day, a week, a month, or until you end it. Send the link, or
   the code (like `ABCD-EFGH`) to type at ai.donald.cool; capitals and the dash don't matter. It opens the chat
   and nothing else. Make one per friend: anyone who has it can use it. **end now** locks that
@@ -140,6 +163,7 @@ console password, and friends get in with an invite you make on page 480.
   - They take turns, one reply at a time, and wait while one of yours is running.
   - A friend's message loads the model if it isn't loaded, even while you're using the PC. Pause them
     before a game.
+  - They don't get repos, projects or web search.
   - Their chats are saved in their own browser. You see how many messages each invite sent, not what they say.
 - Ollama stays private: it listens on 127.0.0.1:11434 (its default), and only the console talks to it.
   Don't set `OLLAMA_HOST=0.0.0.0`. If Ollama runs somewhere else, set `"ollama_url"`.
@@ -225,6 +249,10 @@ Steps 1–3 work either way.
 ```
 console.py          the server, stdlib + psutil
 aifiles.py          finds, checks and saves the files the AI chat makes
+aireplies.py        AI replies that carry on when the page is closed
+airepos.py          the Developer folder for the AI chat: reading, searching, edits you approve
+aitools.py          what the AI can do by itself: look through a repo, search the web
+aistore.py          your AI chats and projects, kept on the PC
 setup.ps1           one-time Windows setup
 config.example.json what config.json looks like
 web/                the pages (teletext style, no frameworks)

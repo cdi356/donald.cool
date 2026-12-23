@@ -165,6 +165,7 @@ body.ai { padding-top: 0; }
 .made-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 1ch; }
 .made-row .name { color: #ff0; overflow-wrap: anywhere; min-width: 0; }
 .made-row .btn { margin: .2em 0 .2em auto; }
+.made-row .btn ~ .btn { margin-left: 0; }
 .msg .made pre { max-height: 60vh; overflow: auto; border-top: 2px solid #00f; }
 
 /* the chat list: a column on the left on wide screens, a drawer you swipe open on phones */
@@ -205,6 +206,90 @@ body.ai { padding-top: 0; }
 .ask textarea:focus { outline: none; border-color: #0f0; }
 .ask .btn { margin: 0; }
 .ask + #notice { margin-top: 0; }
+/* replies: the markdown pieces */
+.msg .prose { white-space: normal; }
+.msg .prose p { white-space: pre-wrap; }
+.msg .prose > * + *, .msg blockquote > * + * { margin-top: .6em; }
+.msg .prose ul, .msg .prose ol { margin: 0; padding: 0 0 0 3ch; list-style: "\25aa  " outside; }
+.msg .prose ol { list-style: decimal outside; padding-left: 4ch; }
+.msg .prose * + ul, .msg .prose * + ol { margin-top: .4em; }
+.msg .prose li + li { margin-top: .15em; }
+.msg .prose li::marker { color: #ff0; }
+.msg .prose a, .steps a { text-decoration: underline; overflow-wrap: anywhere; }
+.msg blockquote { margin: 0; border-left: 1ch solid #222; padding-left: 1ch; color: #ccc; }
+.msg hr { border: 0; border-top: 2px solid #00f; margin: .8em 0; }
+.table { overflow-x: auto; }
+.table table { border-collapse: collapse; }
+.table th, .table td { border: 2px solid #00f; padding: .1em 1ch; text-align: left; font-weight: normal; vertical-align: top; overflow-wrap: normal; }
+.table th { color: #ff0; background: #002; }
+.table .mid { text-align: center; }
+.table .end { text-align: right; }
+.code { background: #002; }
+.code-top { display: flex; justify-content: space-between; padding: 0 1ch; font-size: .8em; color: #888; border-bottom: 2px solid #000; }
+.msg .body .code pre { margin: 0; }
+.msg .body pre code { color: #fff; }
+pre i { font-style: normal; }
+pre .note { color: #888; } pre .str { color: #0f0; } pre .num { color: #f0f; } pre .word { color: #ff0; } pre .call { color: #0ff; }
+pre .add { color: #0f0; } pre .cut { color: #f66; }
+.msg .acts { display: flex; flex-wrap: wrap; gap: 0 2ch; }
+.msg .steps { color: #888; font-size: .8em; margin: .2em 0; border-left: 1ch solid #222; padding-left: 1ch; }
+.edit-box { display: block; width: 100%; font: inherit; background: #000; color: #0f0; border: 2px solid #00f; padding: .2em .5ch; border-radius: 0; resize: vertical; }
+.edit-box:focus { outline: none; border-color: #0f0; }
+
+/* changes to a repo's files */
+.made.edit { border-left-color: #ff0; }
+.made .btn:disabled { opacity: .5; }
+.msg .body .diff { white-space: pre; max-height: 60vh; overflow: auto; color: #aaa; font-size: .85em; }
+.diff span { display: block; min-width: max-content; height: 1.35em; }
+.diff .add { background: #030; color: #0f0; } .diff .cut { background: #300; color: #f88; } .diff .gap { color: #555; }
+
+/* how full the model's memory is */
+.meter { display: flex; align-items: center; gap: 1ch; font-size: .8em; }
+.meter .gbar { flex: 0 0 16ch; }
+#meter-text { color: #888; }
+.meter.red #meter-text { color: #f44; }
+.meter[hidden] { display: none; }
+.range { white-space: nowrap; }
+.range input { width: 6ch; background: #000; color: #0f0; border: 0; border-bottom: 2px solid #00f; text-align: center; -moz-appearance: textfield; appearance: textfield; }
+
+/* the side: projects and search */
+.find { width: 100%; background: #000; color: #0f0; border: 0; border-bottom: 2px solid #00f; padding: .1em .3ch; margin: 0 0 .6em; }
+.find:focus { outline: none; border-color: #0f0; }
+.side-links { display: flex; gap: 2ch; font-size: .8em; margin: 0 0 .6em; }
+.side-links[hidden], .field[hidden] { display: none; }
+.chatlist .found { color: #ccc; }
+.ai-bar .field .btn { margin: 0; flex: none; }
+.ai-bar .controls { display: flex; flex-wrap: wrap; gap: 0 2ch; }
+
+/* boxes on top of the page: picking files, editing a project */
+dialog { width: min(72ch, 96vw); max-height: 88dvh; background: #000; color: #fff; border: 2px solid #00f; padding: .6em 1ch; font: inherit; }
+dialog[open] { display: flex; flex-direction: column; }
+dialog::backdrop { background: rgba(0, 0, 0, .7); }
+.box-top, .preview-top { display: flex; gap: 2ch; background: #00f; color: #ff0; padding: .1em .5ch; }
+.box-top { margin: 0 0 .5em; }
+.box-top span, .preview-top span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.box-top .link, .preview-top .link { color: #fff; }
+.box-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2ch; margin-top: .5em; }
+.box-foot .btn { margin: 0; }
+.box-foot .btn:disabled { opacity: .4; }
+#files-list { overflow-y: auto; min-height: 40vh; }
+#files-list summary { cursor: pointer; color: #ff0; }
+#files-list details > div { padding-left: 2ch; }
+.pick { display: flex; gap: 1ch; padding: .1em 0; cursor: pointer; }
+.pick:hover { background: #002; }
+.pick .name { flex: 1; min-width: 0; overflow-wrap: anywhere; color: #0ff; }
+.pick input { accent-color: #0f0; width: 1.1em; flex: none; }
+#project-form label { display: block; color: #ff0; margin-bottom: .5em; }
+#project-form input, #project-form select, #project-form textarea { display: block; width: 100%; background: #000; color: #0f0; border: 2px solid #00f; padding: .2em .5ch; font: inherit; border-radius: 0; }
+
+/* a page the AI made, running beside the chat */
+#preview { position: fixed; z-index: 30; inset: 0; display: flex; flex-direction: column; background: #000; }
+#preview[hidden] { display: none; }
+#preview iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+@media (min-width: 1400px) {
+  #preview { left: auto; width: 42vw; border-left: 2px solid #00f; }
+  body.ai.previewing { margin-left: 32ch; margin-right: 0; max-width: calc(58vw - 35ch); }
+}
 .embed { display: block; width: 100%; height: 152px; border: 0; border-radius: 12px; margin: .6em 0; background: #111; }
 
 /* the way back to the console, at the top of every console page */
