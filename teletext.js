@@ -1,10 +1,10 @@
-// Page numbers. Add a page here, then link to it from index.html.
+// Page numbers. Add a page here, then link to it from the list in index.html and music.html.
 const pages = {
     100: "index.html",
-    101: "about.html",
-    102: "message.html",
+    // hidden for now:
+    // 101: "about.html",
+    // 102: "message.html",
     200: "music.html",
-    300: "quote.html",
     400: "https://pc.donald.cool",
     500: "https://play.donald.cool"
 };
@@ -16,8 +16,13 @@ const current = input.defaultValue;
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let rolling = null;
 
+// always Donald's time, wherever the visitor is
+const eastern = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit",
+});
+
 function tick() {
-    clock.textContent = new Date().toTimeString().slice(0, 8);
+    clock.textContent = eastern.format(new Date());
 }
 
 function reset() {
@@ -64,7 +69,7 @@ input.addEventListener("input", () => {
 
 // typing a digit anywhere starts a page number
 document.addEventListener("keydown", e => {
-    if (e.target === input || e.ctrlKey || e.metaKey || e.altKey || rolling) return;
+    if (e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey || rolling) return;
     if (!/^[0-9]$/.test(e.key)) return;
     e.preventDefault();
     input.focus();

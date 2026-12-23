@@ -6,6 +6,8 @@ const PULSE = "https://pc.donald.cool/api/pulse";
 const live = document.getElementById("live");
 const board = document.getElementById("board");
 const headlines = document.getElementById("headlines");
+const simNote = document.getElementById("sim-note");
+const simHint = simNote.textContent;
 let failures = 0;
 
 function el(tag, cls, ...kids) {
@@ -104,46 +106,44 @@ function writeHeadlines(p) {
 function draw(p) {
     const h = p.history || [];
     const col = (i) => h.map((x) => x[i]);
-    const out = [
+    // each group is a block: one under the other on a phone, side by side on a wide screen
+    const groups = [[
         el("p", "cyan", p.os || ""),
         el("p", "row", el("span", "grow", p.cpu_name || "")),
         p.cores ? el("p", "dim", `${p.cores} cores, ${p.threads} threads${p.freq ? `, ${(p.freq / 1000).toFixed(2)} GHz` : ""}`) : null,
-        el("p", "gap"),
+    ], [
         row("CPU", bar(p.cpu), `${Math.round(p.cpu || 0)}%`),
         h.length ? row("", spark(col(1), 34, 100)) : null,
         p.per_core && p.per_core.length ? row("core", spark(p.per_core, 64, 100)) : null,
         row("RAM", bar(p.mem), p.mem_total ? `${bytes(p.mem_used)}/${bytes(p.mem_total)}` : `${Math.round(p.mem || 0)}%`),
         h.length ? row("", spark(col(2), 34, 100)) : null,
-    ];
+    ]];
+    const more = [];
     for (const g of p.gpus || []) {
-        out.push(
-            el("p", "gap"),
+        more.push(el("div", more.length ? "gap" : "",
             row("GPU", el("span", "grow", g.name)),
             row("", bar(g.util), `${g.util ?? "?"}%`, el("span", g.temp >= 80 ? "red" : "white", `${g.temp ?? "?"}°C`)),
             row("", el("span", "dim", `vram ${bytes((g.mem_used || 0) * 1048576)}/${bytes((g.mem_total || 0) * 1048576)}`),
-                g.power != null ? el("span", "dim", `${Math.round(g.power)}W`) : null),
-        );
+                g.power != null ? el("span", "dim", `${Math.round(g.power)}W`) : null)));
     }
     if (p.rx != null) {
-        out.push(
-            el("p", "gap"),
+        more.push(el("div", more.length ? "gap" : "",
             row("NET", el("span", "green", "↓" + bytes(p.rx) + "/s"), el("span", "magenta", "↑" + bytes(p.tx) + "/s")),
-            h.length ? row("", spark(h.map((x) => (x[3] || 0) + (x[4] || 0)))) : null,
-        );
+            h.length ? row("", spark(h.map((x) => (x[3] || 0) + (x[4] || 0)))) : null));
     }
+    if (more.length) groups.push(more);
     if (p.drives && p.drives.length) {
-        out.push(el("p", "gap"));
-        for (const d of p.drives) {
-            out.push(row(d.mount.replace(/\\$/, "").slice(0, 4), bar(d.pct, 15), `${Math.round(d.pct)}% of ${bytes(d.total)}`));
-        }
+        groups.push(p.drives.map((d) =>
+            row(d.mount.replace(/\\$/, "").slice(0, 4), bar(d.pct, 15), `${Math.round(d.pct)}% of ${bytes(d.total)}`)));
     }
     board.className = "board";
-    board.replaceChildren(...out.filter(Boolean));
+    board.replaceChildren(...groups.map((g) => el("div", "group", g)));
 }
 
 function offline() {
     live.textContent = "offline";
     live.className = "red";
+    simNote.textContent = "elucidator isn't answering, so the sim may be off too.";
     headlines.replaceChildren(
         el("li", "", "elucidator is asleep, off, or busy"),
         el("li", "", "the board fills in when it's back"),
@@ -162,6 +162,7 @@ async function tune() {
         failures = 0;
         live.textContent = "● live";
         live.className = "green blink";
+        simNote.textContent = simHint;
         writeHeadlines(p);
         draw(p);
     } catch {

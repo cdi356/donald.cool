@@ -69,7 +69,9 @@ main p { margin: 0; }
 /* sample player: sticks above the notice line, keeps playing across pages */
 #player { position: sticky; bottom: 3.4em; margin-top: auto; background: #000; border-top: 2px solid #00f; padding: .3em 0; }
 #player:not([hidden]) + #notice { margin-top: 0; }
-.wave { cursor: pointer; letter-spacing: 0; white-space: nowrap; overflow: hidden; user-select: none; }
+.wave { display: flex; align-items: center; gap: 1px; height: 1.6em; margin: .2em 0; cursor: pointer; overflow: hidden; user-select: none; }
+.wave i { flex: 1 1 0; min-width: 1px; background: #0ff; }
+.wave i.done { background: #ff0; }
 .controls { display: flex; flex-wrap: wrap; gap: 0 1.2ch; }
 button.link.on, .pick.on { color: #f0f; }
 .file.playing { background: #002; }
@@ -78,10 +80,10 @@ button.link.on, .pick.on { color: #f0f; }
 .searchbar input { flex: 1; }
 .hint { font-size: .8em; }
 
-/* notice and the four colour keys stay at the bottom */
+/* notice and the four color keys stay at the bottom */
 #notice { position: sticky; bottom: 2.05em; margin-top: auto; min-height: 1.35em; color: #ff0; }
 #notice:not(:empty) { background: #000; }
-.keys { position: sticky; bottom: 0; background: #000; padding-bottom: env(safe-area-inset-bottom); display: grid; grid-template-columns: repeat(4, 1fr); }
+.keys { position: sticky; bottom: 0; background: #000; padding-bottom: env(safe-area-inset-bottom); display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
 .keys a { color: #000; text-align: center; padding: .35em 0; }
 .keys a:nth-child(1) { background: #f44; }
 .keys a:nth-child(2) { background: #0f0; }
@@ -117,14 +119,15 @@ body.ai { padding-bottom: 0; }
 @media (min-width: 900px) { body.ai { width: 72ch; font-size: 17px; } }
 body.ai { padding-top: 0; }
 .top { position: sticky; top: 0; z-index: 10; background: #000; padding: 16px 0 .6em; }   /* stays put while the chat scrolls */
+.back-top { font-size: .8em; }
 .ai h2 { margin: .3em 0 0; align-items: center; gap: 1ch; }
 .ai h2 small { flex: none; }
-#title { flex: 1; min-width: 0; font-size: .85em; background: transparent; color: #ff0; border: 0; border-bottom: 2px dotted #88f;
+.ai #title { flex: 1; min-width: 0; font-size: .85em; background: transparent; color: #ff0; border: 0; border-bottom: 2px dotted #88f;
   padding: 0; text-overflow: ellipsis; }
-#title::placeholder { color: #ff0; opacity: 1; }
-#title:hover { border-bottom-color: #ff0; }
-#title:focus { outline: none; background: #000; color: #0f0; border-bottom: 2px solid #0f0; }
-#title:focus::placeholder { color: #555; }
+.ai #title::placeholder { color: #ff0; opacity: 1; }
+.ai #title:hover { border-bottom-color: #ff0; }
+.ai #title:focus { outline: none; background: #000; color: #0f0; border-bottom: 2px solid #0f0; }
+.ai #title:focus::placeholder { color: #555; }
 .ai-bar .controls { margin: .2em 0 .4em; }
 #log { flex: 1; }
 .msg { margin: 0 0 1em; }
@@ -202,3 +205,74 @@ body.ai { padding-top: 0; }
 .ask textarea:focus { outline: none; border-color: #0f0; }
 .ask .btn { margin: 0; }
 .ask + #notice { margin-top: 0; }
+/* the way back to the console, at the top of every console page */
+.back { margin-top: .8em; }
+.back + h2 { margin-top: .4em; }
+.full { display: none; }
+
+/* the list of pages down the side, and the console view: only on a wide screen */
+.side { display: none; }
+.cols > div + div { margin-top: 1.35em; }
+.pulse .k { width: 4ch; }
+
+@media (min-width: 1000px) {
+  body.console {
+    display: grid; width: auto; margin: 0 2ch; column-gap: 3ch;
+    font-size: clamp(14px, min(1vw, 1.7vh), 28px);
+    grid-template-columns: 25ch minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto auto;
+  }
+  .console .status { grid-column: 1 / -1; border-bottom: 2px solid #00f; padding-bottom: .3em; }
+  .console main { grid-column: 2; grid-row: 2; padding-bottom: 1em; }
+  .console #player { grid-column: 2; grid-row: 3; bottom: 0; }
+  .console #notice { grid-column: 2; grid-row: 4; bottom: 0; min-height: 0; }
+  .console .keys, .console .in-page { display: none; }
+  .console section > h2 { margin-top: .4em; }
+
+  .side { display: block; grid-column: 1; grid-row: 2 / 5; align-self: start; position: sticky; top: 0; padding-top: .6em; }
+  .side .index a { padding: .15em .5ch; }
+  .side .index a[aria-current="page"] { background: #00f; color: #ff0; }
+  .side .index a[aria-current="page"] i { color: #00f; }
+  .side .index a[aria-current="page"]::after { color: #ff0; }
+  .side .index .home { margin-top: .5em; padding-top: .5em; border-top: 2px solid #00f; }
+  .pulse { margin-top: 1.35em; padding-top: .6em; border-top: 2px solid #00f; }
+  .pulse:empty, .overview .pulse { display: none; }
+
+  /* one page on its own: bigger graphs, and pages that are two lists sit side by side */
+  .graph { height: 2.2em; background: #000a30; }
+  .wave { height: 2.4em; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 4ch; align-items: start; }
+  .cols > div + div { margin-top: 0; }
+  .console:not(.overview) #links { display: grid; grid-template-columns: repeat(auto-fill, minmax(34ch, 1fr)); gap: 0 3ch; }
+  .console:not(.overview) :is(#sim, #aiinvites, section[data-page="490"]) { max-width: 60ch; }
+
+  /* page 400, the console view: every page at once, each in its own panel that scrolls inside */
+  .overview main { display: grid; gap: 1em 2ch; padding-top: .6em; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 20em; }
+  .overview section { display: flex; flex-direction: column; min-width: 0; min-height: 0; border: 2px solid #00f; }
+  .overview section > h2 { flex: none; margin: 0; font-size: 1.15em; }
+  .overview section > h2 small { font-size: .85em; }
+  .overview section > div { flex: 1; min-height: 0; overflow-y: auto; padding: .5em 1ch; scrollbar-width: thin; scrollbar-color: #00f #000; }
+  .overview .back { display: none; }
+  .overview .full { display: inline; margin-left: 1ch; }
+  .overview h2 .full:not(:hover, :focus-visible) { color: #0ff; }
+  .overview section[data-page="400"] { grid-column: span 2; grid-row: auto; }
+  .overview section[data-page="400"] > .in-page { display: none; }
+  .overview .cols { gap: 0 3ch; }
+  .overview #procs .cols { display: block; }
+  .overview #procs .cols > div + div { margin-top: .7em; }
+  .overview #system .gap { margin-top: .5em; }
+  .overview .graph { height: 1.6em; }
+}
+
+/* room for three across: system on top with the sim beside it, the rest below in number order */
+@media (min-width: 1240px) {
+  .overview main { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: auto 17em 17em; grid-auto-rows: auto; }
+  .overview section[data-page="400"] { grid-area: 1 / 1 / 2 / 3; }
+  .overview section[data-page="460"] { grid-area: 1 / 3 / 2 / 4; height: 0; min-height: 100%; }
+}
+
+/* and tall enough: the whole console fits the window, nothing to scroll but the panels */
+@media (min-width: 1240px) and (min-height: 680px) {
+  body.overview { height: 100vh; height: 100dvh; min-height: 0; }
+  .overview main { grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr); min-height: 0; }
+}

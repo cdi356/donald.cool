@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="style.css">
     <link rel="icon" type="image/png" href="assets/favicon.png">
 </head>
-<body>
+<body class="site">
 
 <header class="status">
     <label>P<input id="page" value="100" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Page number"></label>
@@ -15,35 +15,75 @@
     <span id="clock"></span>
 </header>
 
+<h1><svg class="logo" viewBox="0 0 49 11" role="img" aria-label="donald.cool" shape-rendering="crispEdges"><path d="M5 2h1v1h-1zM5 3h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM2 5h1v1h-1zM5 5h1v1h-1zM2 6h1v1h-1zM5 6h1v1h-1zM2 7h1v1h-1zM5 7h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM7 5h1v1h-1zM10 5h1v1h-1zM7 6h1v1h-1zM10 6h1v1h-1zM7 7h1v1h-1zM10 7h1v1h-1zM8 8h1v1h-1zM9 8h1v1h-1zM12 4h1v1h-1zM13 4h1v1h-1zM14 4h1v1h-1zM12 5h1v1h-1zM15 5h1v1h-1zM12 6h1v1h-1zM15 6h1v1h-1zM12 7h1v1h-1zM15 7h1v1h-1zM12 8h1v1h-1zM15 8h1v1h-1zM18 4h1v1h-1zM19 4h1v1h-1zM20 5h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM17 7h1v1h-1zM20 7h1v1h-1zM18 8h1v1h-1zM19 8h1v1h-1zM20 8h1v1h-1zM22 2h1v1h-1zM22 3h1v1h-1zM22 4h1v1h-1zM22 5h1v1h-1zM22 6h1v1h-1zM22 7h1v1h-1zM22 8h1v1h-1zM27 2h1v1h-1zM27 3h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM27 4h1v1h-1zM24 5h1v1h-1zM27 5h1v1h-1zM24 6h1v1h-1zM27 6h1v1h-1zM24 7h1v1h-1zM27 7h1v1h-1zM25 8h1v1h-1zM26 8h1v1h-1zM27 8h1v1h-1zM29 8h1v1h-1zM32 4h1v1h-1zM33 4h1v1h-1zM34 4h1v1h-1zM31 5h1v1h-1zM31 6h1v1h-1zM31 7h1v1h-1zM32 8h1v1h-1zM33 8h1v1h-1zM34 8h1v1h-1zM37 4h1v1h-1zM38 4h1v1h-1zM36 5h1v1h-1zM39 5h1v1h-1zM36 6h1v1h-1zM39 6h1v1h-1zM36 7h1v1h-1zM39 7h1v1h-1zM37 8h1v1h-1zM38 8h1v1h-1zM42 4h1v1h-1zM43 4h1v1h-1zM41 5h1v1h-1zM44 5h1v1h-1zM41 6h1v1h-1zM44 6h1v1h-1zM41 7h1v1h-1zM44 7h1v1h-1zM42 8h1v1h-1zM43 8h1v1h-1zM46 2h1v1h-1zM46 3h1v1h-1zM46 4h1v1h-1zM46 5h1v1h-1zM46 6h1v1h-1zM46 7h1v1h-1zM46 8h1v1h-1z"/></svg></h1>
+
 <main>
-    <h1><svg class="logo" viewBox="0 0 49 11" role="img" aria-label="donald.cool" shape-rendering="crispEdges"><path d="M5 2h1v1h-1zM5 3h1v1h-1zM3 4h1v1h-1zM4 4h1v1h-1zM5 4h1v1h-1zM2 5h1v1h-1zM5 5h1v1h-1zM2 6h1v1h-1zM5 6h1v1h-1zM2 7h1v1h-1zM5 7h1v1h-1zM3 8h1v1h-1zM4 8h1v1h-1zM5 8h1v1h-1zM8 4h1v1h-1zM9 4h1v1h-1zM7 5h1v1h-1zM10 5h1v1h-1zM7 6h1v1h-1zM10 6h1v1h-1zM7 7h1v1h-1zM10 7h1v1h-1zM8 8h1v1h-1zM9 8h1v1h-1zM12 4h1v1h-1zM13 4h1v1h-1zM14 4h1v1h-1zM12 5h1v1h-1zM15 5h1v1h-1zM12 6h1v1h-1zM15 6h1v1h-1zM12 7h1v1h-1zM15 7h1v1h-1zM12 8h1v1h-1zM15 8h1v1h-1zM18 4h1v1h-1zM19 4h1v1h-1zM20 5h1v1h-1zM18 6h1v1h-1zM19 6h1v1h-1zM20 6h1v1h-1zM17 7h1v1h-1zM20 7h1v1h-1zM18 8h1v1h-1zM19 8h1v1h-1zM20 8h1v1h-1zM22 2h1v1h-1zM22 3h1v1h-1zM22 4h1v1h-1zM22 5h1v1h-1zM22 6h1v1h-1zM22 7h1v1h-1zM22 8h1v1h-1zM27 2h1v1h-1zM27 3h1v1h-1zM25 4h1v1h-1zM26 4h1v1h-1zM27 4h1v1h-1zM24 5h1v1h-1zM27 5h1v1h-1zM24 6h1v1h-1zM27 6h1v1h-1zM24 7h1v1h-1zM27 7h1v1h-1zM25 8h1v1h-1zM26 8h1v1h-1zM27 8h1v1h-1zM29 8h1v1h-1zM32 4h1v1h-1zM33 4h1v1h-1zM34 4h1v1h-1zM31 5h1v1h-1zM31 6h1v1h-1zM31 7h1v1h-1zM32 8h1v1h-1zM33 8h1v1h-1zM34 8h1v1h-1zM37 4h1v1h-1zM38 4h1v1h-1zM36 5h1v1h-1zM39 5h1v1h-1zM36 6h1v1h-1zM39 6h1v1h-1zM36 7h1v1h-1zM39 7h1v1h-1zM37 8h1v1h-1zM38 8h1v1h-1zM42 4h1v1h-1zM43 4h1v1h-1zM41 5h1v1h-1zM44 5h1v1h-1zM41 6h1v1h-1zM44 6h1v1h-1zM41 7h1v1h-1zM44 7h1v1h-1zM42 8h1v1h-1zM43 8h1v1h-1zM46 2h1v1h-1zM46 3h1v1h-1zM46 4h1v1h-1zM46 5h1v1h-1zM46 6h1v1h-1zM46 7h1v1h-1zM46 8h1v1h-1z"/></svg></h1>
-    <h2 class="board-head"><span>elucidator</span> <small id="live" class="dim">tuning in</small></h2>
-    <p class="dim board-sub">donald's home PC, live. numbers update every few seconds.</p>
+    <section class="pc">
+        <h2 class="board-head"><span>elucidator</span> <small id="live" class="dim">tuning in</small></h2>
+        <p class="dim board-sub">donald's home PC, live. numbers update every few seconds.</p>
 
-    <ul id="headlines" class="headlines" aria-live="polite"></ul>
+        <ul id="headlines" class="headlines" aria-live="polite"></ul>
 
-    <div id="board" class="board" aria-label="live stats"></div>
+        <div id="board" class="board" aria-label="live stats"></div>
+    </section>
 
+    <!-- the wide-only ones are for screens where they fit beside the board. phones get the list below -->
+    <section class="wide-only">
+        <h2><span>music</span> <small><a href="music.html">200 &#9658;</a></small></h2>
+        <p class="yellow">changed pov, i get it now</p>
+        <iframe class="embed" title="changed pov on spotify"
+        src="https://open.spotify.com/embed/track/6uFjSIl0aVA1LgWKcKxNwu?utm_source=generator&amp;theme=0"
+        height="152" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+        loading="lazy"></iframe>
+        <ul>
+            <li><a href="https://soundcloud.com/1searchparty/changedpov">&gt; soundcloud</a></li>
+            <li><a href="https://open.spotify.com/track/6uFjSIl0aVA1LgWKcKxNwu">&gt; spotify</a></li>
+            <li><a href="https://www.youtube.com/watch?v=IUohm1z24H8">&gt; youtube</a></li>
+        </ul>
+    </section>
+
+    <section class="wide-only">
+        <h2><span>console</span> <small><a href="https://pc.donald.cool">400 &#9658;</a></small></h2>
+        <p>files, share links and controls for the PC. password only.</p>
+        <p><a href="https://pc.donald.cool">&gt; log in</a></p>
+    </section>
+
+    <!-- on phones too: this is the way into the sim, so 500 isn't in the list below.
+         the console on the PC checks the code and opens the game, or asks again if it's wrong -->
+    <section class="sim">
+        <h2><span>play the sim</span> <small><a href="https://play.donald.cool" aria-label="page 500, play the sim">500 &#9658;</a></small></h2>
+        <p>a blocky VR sandbox, running on elucidator. got an invite code?</p>
+        <form class="code" action="https://play.donald.cool/__elu/join" method="get">
+            <input name="code" placeholder="ABCD" maxlength="12" autocomplete="off" autocapitalize="characters"
+                   spellcheck="false" enterkeyhint="go" required aria-label="invite code">
+            <button>join</button>
+        </form>
+        <p id="sim-note" class="dim hint" role="status">4 letters. donald has them.</p>
+    </section>
+</main>
+
+<!-- the list of pages: down the side on a wide screen, under the page on a phone. numbers in order, home last.
+     about (101) and message (102) are hidden for now. to bring one back, add its line here and in teletext.js:
+     <li><a href="about.html" data-page="101">about<i></i></a></li>
+     <li><a href="message.html" data-page="102">a message from donald<i></i></a></li> -->
+<aside class="side">
     <h2 class="section">also on donald.cool</h2>
     <ul class="index">
         <li><a href="music.html" data-page="200">music: changed pov<i></i></a></li>
-        <li><a href="about.html" data-page="101">about<i></i></a></li>
-        <li><a href="message.html" data-page="102">a message from donald<i></i></a></li>
-        <li><a href="https://play.donald.cool" data-page="500">play the sim (locked)<i></i></a></li>
         <li><a href="https://pc.donald.cool" data-page="400">console (locked)<i></i></a></li>
+        <li class="home"><a href="index.html" data-page="100" aria-current="page">donald.cool home<i></i></a></li>
     </ul>
-    <br>
-    <p class="green">type a page number, or tap a coloured key.</p>
-    <p class="dim">copyright &copy; 2026 donald.cool</p>
-</main>
+    <p class="green hint">type a page number<span class="narrow">, or tap a colored key</span>.</p>
+    <p class="dim hint">copyright &copy; 2026 donald.cool</p>
+</aside>
 
 <p id="notice" role="status"></p>
 
 <nav class="keys">
     <a href="music.html">music</a>
-    <a href="about.html">about</a>
-    <a href="https://play.donald.cool">play</a>
     <a href="https://pc.donald.cool">console</a>
+    <a href="https://play.donald.cool">play</a>
+    <a href="index.html">home</a>
 </nav>
 
 <script src="teletext.js"></script>

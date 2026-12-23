@@ -15,6 +15,10 @@ A password-locked console for Elucidator (the home PC), served at **pc.donald.co
 | 480 ai invites | make or end links that let friends use the AI chat, and pause it for all of them |
 | 490 settings | log out, or log out every browser |
 
+**On a computer**, page 400 is the whole console at once: system, the sim, storage, files, share links, activity,
+processes and AI invites, each in its own panel. Every page is listed down the left side. Click a panel's number to
+open it full size. **◄ back to console** at the top of each page, or Esc, goes back. On a phone it's one page at a time.
+
 **Share links** look like `https://pc.donald.cool/s/Ab3dE...`. Whoever gets one can download that one file
 (or folder, as a .zip) without the password. A link can end after a set time or number of downloads.
 Downloads can be resumed.
@@ -55,7 +59,8 @@ so nobody ever types the sim's own join codes:
 | you, on the laptop | page 460 → **open the sim console**, or go to play.donald.cool while logged in | the sim's laptop console (`/monitor`): spawn, events, watch. Only your login opens it. |
 | a friend | an **invite** code from page 460, e.g. `ABCD` | the VR game only: no sim console, no stats, no files |
 
-Codes are 4 letters (no I or O), made to be typed on a VR keyboard. In the headset, go to
+Codes are 4 letters (no I or O), made to be typed on a VR keyboard. Type one into the **play the sim** window on
+**donald.cool** to join from there. Or, in the headset, go to
 **play.donald.cool** and type the code, or type **play.donald.cool/join/ABCD** in the address bar.
 Capitals don't matter. Ten wrong codes from one address locks that address out for 15 minutes, and
 60 wrong codes from everyone together pauses code entry for 15 minutes.
