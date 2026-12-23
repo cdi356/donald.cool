@@ -8,7 +8,7 @@
     <link rel="stylesheet" href="/static/console.css">
     <link rel="icon" type="image/png" href="/static/favicon.png">
 </head>
-<body>
+<body class="console">
 
 <header class="status">
     <label>P<input id="page" value="400" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Page number"></label>
@@ -16,11 +16,30 @@
     <span id="clock"></span>
 </header>
 
+<!-- the side list on a wide screen. keep it in the same order as the list under page 400, which phones get -->
+<nav class="side" aria-label="Pages">
+    <ul class="index">
+        <li><a href="#400" data-page="400">console<i></i></a></li>
+        <li><a href="#410" data-page="410">storage<i></i></a></li>
+        <li><a href="#420" data-page="420">files &amp; sharing<i></i></a></li>
+        <li><a href="#430" data-page="430">share links<i></i></a></li>
+        <li><a href="#440" data-page="440">activity<i></i></a></li>
+        <li><a href="#450" data-page="450">processes<i></i></a></li>
+        <li><a href="#460" data-page="460">the sim &amp; invites<i></i></a></li>
+        <li><a href="/ai-pass" data-page="470">ai chat<i></i></a></li>
+        <li><a href="#480" data-page="480">ai invites<i></i></a></li>
+        <li><a href="#490" data-page="490">settings<i></i></a></li>
+        <li class="home"><a href="https://donald.cool" data-page="100">donald.cool home<i></i></a></li>
+    </ul>
+    <div id="pulse" class="pulse"></div>
+    <p class="dim hint gap">type a number to open a page.<br>esc goes back to the console.</p>
+</nav>
+
 <main>
     <section data-page="400">
         <h2>system <small id="state">…</small></h2>
         <div id="system"><p class="dim">waiting for the PC…</p></div>
-        <ul class="index gap">
+        <ul class="index gap in-page">
             <li><a href="#410" data-page="410">storage<i></i></a></li>
             <li><a href="#420" data-page="420">files &amp; sharing<i></i></a></li>
             <li><a href="#430" data-page="430">share links<i></i></a></li>
@@ -35,41 +54,49 @@
     </section>
 
     <section data-page="410" hidden>
-        <h2>storage</h2>
+        <p class="back"><a href="#400">&#9668; back to console</a></p>
+        <h2>storage <a class="full" href="#410" aria-label="open storage full size">410 &#9658;</a></h2>
         <div id="storage"></div>
     </section>
 
     <section data-page="420" hidden>
-        <h2>files</h2>
+        <p class="back"><a href="#400">&#9668; back to console</a></p>
+        <h2>files <a class="full" href="#420" aria-label="open files full size">420 &#9658;</a></h2>
         <div id="files"></div>
     </section>
 
     <section data-page="430" hidden>
-        <h2>share links</h2>
+        <p class="back"><a href="#400">&#9668; back to console</a></p>
+        <h2>share links <a class="full" href="#430" aria-label="open share links full size">430 &#9658;</a></h2>
         <div id="links"></div>
     </section>
 
     <section data-page="440" hidden>
-        <h2>activity</h2>
+        <p class="back"><a href="#400">&#9668; back to console</a></p>
+        <h2>activity <a class="full" href="#440" aria-label="open activity full size">440 &#9658;</a></h2>
         <div id="activity"></div>
     </section>
 
     <section data-page="450" hidden>
-        <h2>processes</h2>
+        <p class="back"><a href="#400">&#9668; back to console</a></p>
+        <h2>processes <a class="full" href="#450" aria-label="open processes full size">450 &#9658;</a></h2>
         <div id="procs"></div>
     </section>
 
     <section data-page="460" hidden>
-        <h2>the sim</h2>
+        <p class="back"><a href="#400">&#9668; back to console</a></p>
+        <h2>the sim <a class="full" href="#460" aria-label="open the sim full size">460 &#9658;</a></h2>
         <div id="sim"></div>
     </section>
 
     <section data-page="480" hidden>
-        <h2>ai invites</h2>
+        <p class="back"><a href="#400">&#9668; back to console</a></p>
+        <h2>ai invites <a class="full" href="#480" aria-label="open ai invites full size">480 &#9658;</a></h2>
         <div id="aiinvites"></div>
     </section>
 
     <section data-page="490" hidden>
+        <p class="back"><a href="#400">&#9668; back to console</a></p>
         <h2>settings</h2>
         <p>signed in on this browser for 30 days.</p>
         <p class="gap"><button class="btn alt" id="logout">log out</button></p>
@@ -83,10 +110,10 @@
 <p id="notice" role="status"></p>
 
 <nav class="keys">
-    <a href="https://donald.cool">home</a>
-    <a href="#400">system</a>
+    <a href="#400">console</a>
     <a href="#420">files</a>
     <a href="#460">sim</a>
+    <a href="https://donald.cool">home</a>
 </nav>
 
 <script src="/static/common.js"></script>

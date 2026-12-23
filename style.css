@@ -56,12 +56,18 @@ main p { margin-bottom: 1.35em; }
 .board .row { display: flex; gap: 1ch; white-space: nowrap; }
 .board .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .board .k { color: #ff0; width: 4ch; flex: none; }
-.board .gap { margin-top: .7em; }
+.board .group + .group, .board .gap { margin-top: 1.35em; }
 .bar, .spark { letter-spacing: 0; }
 .spark { color: #0ff; }
 .board.off { opacity: .35; }
 .white { color: #fff; } .cyan { color: #0ff; } .magenta { color: #f0f; }
 h2.section { background: #0ff; color: #000; font-size: 1.1em; margin-top: 1.6em; }
+
+.hint { font-size: .8em; }
+.side .index { margin-bottom: 1.35em; }
+.side .hint { margin-bottom: 1.35em; }
+.wide-only { display: none; }
+.index a[aria-current="page"] { color: #ff0; }
 
 /* notice and buttons stay at the bottom of the screen */
 #notice { position: sticky; bottom: 2.05em; margin-top: auto; min-height: 1.35em; color: #ff0; }
@@ -80,3 +86,40 @@ h2.section { background: #0ff; color: #000; font-size: 1.1em; margin-top: 1.6em;
 .gbar .fill { display: block; height: 100%; background: currentColor; }
 .graph { display: flex; flex: 1; min-width: 0; align-items: flex-end; gap: 1px; height: 1.1em; color: #0ff; overflow: hidden; }
 .graph i { flex: 1 1 0; min-width: 1px; background: currentColor; }
+
+/* a wide screen gets a console view: the pages down the side, everything else on one page in panels */
+@media (min-width: 1000px) {
+  body.site {
+    display: grid; width: auto; max-width: 150ch; margin: 0 auto; padding: 16px 2ch 0; column-gap: 3ch;
+    font-size: clamp(15px, min(1.1vw, 1.9vh), 28px);
+    grid-template-columns: 30ch minmax(0, 1fr); grid-template-rows: auto auto 1fr auto;
+  }
+  .wide-only { display: block; }
+  .narrow, .site .keys { display: none; }
+  .site .status { grid-column: 1 / -1; border-bottom: 2px solid #00f; padding-bottom: .3em; }
+  .site h1 { grid-column: 1; grid-row: 2; }
+  .site .logo { margin: .8em 0 0; }
+  .site .side { grid-column: 1; grid-row: 3; }
+  .site .side .section { margin-top: .8em; }
+  .site main { grid-column: 2; grid-row: 2 / 4; align-self: start; padding: .8em 0 1em; }
+  .site #notice { grid-column: 2; grid-row: 4; bottom: 0; }
+  .site main > h2 { margin-top: 0; }
+
+  .side .index a { padding: .15em .5ch; }
+  .side .index a[aria-current="page"] { background: #00f; }
+  .side .index a[aria-current="page"] i { color: #00f; }
+  .side .index a[aria-current="page"]::after { color: #ff0; }
+  .side .index .home { margin-top: .5em; padding-top: .5em; border-top: 2px solid #00f; }
+
+  .site main:has(> section) { display: grid; gap: 1em 2ch; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .site section { border: 2px solid #00f; padding: 0 1ch .6em; min-width: 0; }
+  .site section > h2 { margin: 0 -1ch .5em; font-size: 1.15em; display: flex; justify-content: space-between; }
+  .site section > h2 small { font-size: .85em; }
+  .site section p:last-child, .site section .embed { margin-bottom: .4em; }
+  .site .pc { grid-column: 1 / -1; }
+  .headlines { display: grid; grid-template-columns: 1fr 1fr; gap: 0 3ch; }
+  .board { display: grid; grid-template-columns: repeat(auto-fit, minmax(33ch, 1fr)); gap: .8em 3ch; align-items: start; }
+  .board .group + .group { margin-top: 0; }
+  .board .group:first-child:not(:last-child) { grid-column: 1 / -1; }
+  .graph { height: 2.2em; background: #000a30; }
+}

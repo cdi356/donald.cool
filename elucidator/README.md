@@ -15,6 +15,10 @@ A password-locked console for Elucidator (the home PC), served at **pc.donald.co
 | 480 ai invites | make or end links that let friends use the AI chat, and pause it for all of them |
 | 490 settings | log out, or log out every browser |
 
+**On a computer**, page 400 is the whole console at once: system, the sim, storage, files, share links, activity,
+processes and AI invites, each in its own panel. Every page is listed down the left side. Click a panel's number to
+open it full size. **◄ back to console** at the top of each page, or Esc, goes back. On a phone it's one page at a time.
+
 **Share links** look like `https://pc.donald.cool/s/Ab3dE...`. Whoever gets one can download that one file
 (or folder, as a .zip) without the password. A link can end after a set time or number of downloads.
 Downloads can be resumed.

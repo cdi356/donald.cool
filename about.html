@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="style.css">
     <link rel="icon" type="image/png" href="assets/favicon.png">
 </head>
-<body>
+<body class="site">
 
 <header class="status">
     <label>P<input id="page" value="101" inputmode="numeric" maxlength="3" autocomplete="off" aria-label="Page number"></label>
@@ -21,13 +21,29 @@
     <p>for info on beats and opens, contact <a href="https://x.com/1searchparty">@1searchparty</a> on twitter.</p>
 </main>
 
+<!-- the list of pages: down the side on a wide screen, under the page on a phone. numbers in order, home last.
+     about (101) and message (102) are hidden for now. to bring one back, add its line here and in teletext.js:
+     <li><a href="about.html" data-page="101">about<i></i></a></li>
+     <li><a href="message.html" data-page="102">a message from donald<i></i></a></li> -->
+<aside class="side">
+    <h2 class="section">also on donald.cool</h2>
+    <ul class="index">
+        <li><a href="music.html" data-page="200">music: changed pov<i></i></a></li>
+        <li><a href="https://pc.donald.cool" data-page="400">console (locked)<i></i></a></li>
+        <li><a href="https://play.donald.cool" data-page="500">play the sim (locked)<i></i></a></li>
+        <li class="home"><a href="index.html" data-page="100">donald.cool home<i></i></a></li>
+    </ul>
+    <p class="green hint">type a page number<span class="narrow">, or tap a colored key</span>.</p>
+    <p class="dim hint">copyright &copy; 2026 donald.cool</p>
+</aside>
+
 <p id="notice" role="status"></p>
 
 <nav class="keys">
-    <a href="about.html">about</a>
-    <a href="message.html">message</a>
     <a href="music.html">music</a>
-    <a href="quote.html">quotes</a>
+    <a href="https://pc.donald.cool">console</a>
+    <a href="https://play.donald.cool">play</a>
+    <a href="index.html">home</a>
 </nav>
 
 <script src="teletext.js"></script>

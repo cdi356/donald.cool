@@ -1,10 +1,10 @@
-// Page numbers. Add a page here, then link to it from index.html.
+// Page numbers. Add a page here, then link to it from the list in index.html and music.html.
 const pages = {
     100: "index.html",
-    101: "about.html",
-    102: "message.html",
+    // hidden for now:
+    // 101: "about.html",
+    // 102: "message.html",
     200: "music.html",
-    300: "quote.html",
     400: "https://pc.donald.cool",
     500: "https://play.donald.cool"
 };
