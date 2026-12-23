@@ -66,6 +66,7 @@ h2.section { background: #0ff; color: #000; font-size: 1.1em; margin-top: 1.6em;
 .hint { font-size: .8em; }
 .side .index { margin-bottom: 1.35em; }
 .side .hint { margin-bottom: 1.35em; }
+#sotd { margin-bottom: 1.35em; }
 .wide-only { display: none; }
 
 /* the sim window: type an invite code and join */

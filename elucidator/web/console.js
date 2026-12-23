@@ -571,6 +571,7 @@ const KIND = {
     "link-made": ["link made", "yellow"], "invite-made": ["sim invite made", "yellow"],
     "invite-used": ["joined the sim", "cyan"], "invite-revoked": ["sim invite ended", "yellow"], "fetched": ["saved to device", "cyan"], "sim-started": ["sim switched on", "green"], "sim-stopped": ["sim switched off", "red"], "link-revoked": ["link deleted", "yellow"], "logout-all": ["signed all out", "magenta"], "ai-opened": ["opened ai chat", "cyan"], "ai-file": ["ai made a file", "cyan"],
     "ai-invite-made": ["ai invite made", "yellow"], "ai-invite-used": ["started ai chat", "cyan"], "ai-invite-revoked": ["ai invite ended", "yellow"],
+    "sotd-set": ["posted the sotd", "green"], "sotd-cleared": ["took the sotd down", "yellow"],
     "ai-guests-on": ["ai open to friends", "green"], "ai-guests-off": ["ai paused for friends", "red"],
 };
 
@@ -783,11 +784,42 @@ async function showAiInvites() {
         list);
 }
 
+// ---------- 485 song of the day
+
+async function showSotd() {
+    const d = await api("/api/sotd");
+    const link = el("input", { placeholder: "spotify song link", "aria-label": "spotify song link", autocomplete: "off", spellcheck: "false" });
+    const post = async (text, done) => {
+        try {
+            await api("/api/sotd", { link: text });
+            await showSotd();
+            notice.textContent = done;
+        } catch (e) { fail(e); }
+    };
+    const save = (e) => {
+        e.preventDefault();
+        if (!link.value.trim()) return void (notice.textContent = "paste a spotify song link first.");
+        post(link.value, "posted. it's on donald.cool within a minute.");
+    };
+    fill("sotd",
+        d.track ? el("p", { class: "green" }, "on donald.cool now:") : el("p", { class: "yellow" }, "no song posted today."),
+        d.track ? el("iframe", {
+            class: "embed", title: "song of the day on spotify", height: 152, allow: "autoplay; encrypted-media",
+            src: `https://open.spotify.com/embed/track/${d.track}?utm_source=generator&theme=0`,
+        }) : null,
+        el("p", { class: "dim" }, `resets at 00:00, in ${duration(d.resets_in)}`),
+        el("form", { class: "gap", onsubmit: save },
+            el("label", { class: "field" }, el("span", {}, "link"), link),
+            el("button", { class: "btn" }, d.track ? "change song" : "post song"),
+            d.track ? el("button", { class: "btn red", type: "button", onclick: () => post("", "taken down.") }, "take it down") : null),
+        el("p", { class: "dim wrap hint" }, "in spotify: share > copy song link."));
+}
+
 // ---------- pages
 
 const PAGES = {
     400: [showSystem, 2000], 410: [showStorage, 30000], 420: [showFiles, 0], 430: [showLinks, 0],
-    440: [showActivity, 15000], 450: [showProcs, 3000], 460: [showSim, 0], 480: [showAiInvites, 0], 490: [null, 0],
+    440: [showActivity, 15000], 450: [showProcs, 3000], 460: [showSim, 0], 480: [showAiInvites, 0], 485: [showSotd, 0], 490: [null, 0],
 };
 
 // On a wide screen page 400 is the console view: all of these at once, each in its own panel.

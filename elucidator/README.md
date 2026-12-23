@@ -13,6 +13,7 @@ A password-locked console for Elucidator (the home PC), served at **pc.donald.co
 | 460 the sim | open the sim, and make or end invite links for friends |
 | 470 ai chat | opens **ai.donald.cool**, the chat with the models Ollama runs on the PC |
 | 480 ai invites | make or end links that let friends use the AI chat, and pause it for all of them |
+| 485 song of the day | post, change or take down the song on donald.cool's front page |
 | 490 settings | log out, or log out every browser |
 
 **On a computer**, page 400 is the whole console at once: system, the sim, storage, files, share links, activity,
@@ -26,9 +27,15 @@ Downloads can be resumed.
 **donald.cool** itself stays on GitHub Pages. Its front page is a live board for the PC: it asks
 `pc.donald.cool/api/pulse` every few seconds and shows CPU, cores, RAM, GPU, network, drive space and
 uptime, with headlines written from the numbers. When the PC is off, the board says so.
-That feed is the only thing the console shares without the password, and it never includes drive names,
+That feed never includes drive names,
 files, programs or IP addresses. To share only uptime, CPU % and memory %, set `"public_detail": false`
 in config.json. `"public_pulse": false` turns the feed off entirely.
+
+**Song of the day:** paste a Spotify song link on page 485 and it plays at the bottom of donald.cool's left
+column within a minute. It clears itself at 00:00 by the PC's clock. With no song posted, or with the PC off,
+the front page shows the "no sotd yet" line from `index.html` instead. The song is kept in `data/sotd.json`.
+
+Besides links and invites, the feed and the song are all the console shares without the password.
 
 ## Sample previewer (page 420)
 
