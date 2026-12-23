@@ -38,9 +38,9 @@ function stamp(t) {
     return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-// always Donald's time, like donald.cool: EST, or EDT in summer
+// always Donald's time, like donald.cool
 const eastern = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/New_York", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short",
+    timeZone: "America/New_York", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit",
 });
 
 function startClock() {
