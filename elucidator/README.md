@@ -122,6 +122,11 @@ console password, and friends get in with an invite you make on page 480.
   it lets the model go again, unless you've been chatting. The console log notes each load and release.
 - **RAM buffer:** while you're at the PC, if free RAM drops under `"ai_ram_buffer"` GB (2), any loaded model
   is unloaded straight away so the PC stays quick (`0` turns this off). It waits if a chat is mid-reply.
+- **Closing apps while you're away:** list them in `"afk_close"` (`["discord", "firefox"]`) and, after
+  `"afk_close_minutes"` (10) without mouse or keyboard input, the desk helper ends them to free RAM for the model,
+  then opens them again once you're back (`"afk_reopen": false` to skip that). Not during a call (mic or camera
+  in use), a Firefox download, or, for Firefox, while something keeps the screen on. Firefox reopens every window
+  from its recovery file, which needs "Open previous windows and tabs" on. Details in `afk.py`; the log is `data/desk.log`.
 - **The desk helper** (`desk.py`, the "Elucidator Desk" task, started when you sign in) is how the console
   knows you're at the PC: the console runs in Windows' background session, which can't see your mouse and
   keyboard. It writes `data/desk.json` every 15 seconds. Without it, the console treats the PC as unattended.

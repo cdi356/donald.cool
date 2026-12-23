@@ -98,6 +98,9 @@ DEFAULTS = {
     "ai_preload": "",  # model to keep loaded while nobody is at the PC, so chats answer at once; blank = off
     "ai_preload_idle": 10,  # minutes without mouse or keyboard input before it loads
     "ollama_autostart": True,  # start Ollama with the console, and again if it stops
+    "afk_close": [],  # apps the desk helper closes while you're away: "discord", "firefox" (see afk.py)
+    "afk_close_minutes": 10,  # minutes without mouse or keyboard input before it does
+    "afk_reopen": True,  # open them again when you're back
     "ai_ram_buffer": 2,  # GB of RAM kept free while you're at the PC: below it, the AI model is unloaded; 0 = off
     "roots": {},
     "session_days": 30,
