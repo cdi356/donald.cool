@@ -99,6 +99,9 @@ console password, and friends get in with an invite you make on page 480.
   To rename a chat, click its title in the blue bar at the top and type, or use **rename** under it in the list. Chats left alone for 7 days move into **archive** at the bottom of the list.
   Enter sends, Shift+Enter makes a new line (on a phone, use the send button). **stop** ends a reply
   and tells Ollama to stop too.
+- **The browser tab** says `thinking…` or `typing…` while a reply is on its way. If you're in another tab or window when
+  it finishes, the title says `✓ done` and the browser shows a notification; click it to come back. The browser asks
+  if that's OK the first time you send a message. Phones only get the title.
 - **Attach** with **+**, by pasting, or by dragging onto the page. Text and code files go into the message
   as text, up to 512 KB each. Pictures only work with models that can see (marked `[sees]`); a model
   downloaded as a .gguf needs its `mmproj` file imported alongside it for that.

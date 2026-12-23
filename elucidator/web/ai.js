@@ -622,6 +622,43 @@ function friendly(e) {
     return e.message;
 }
 
+// ---------- the browser tab: what the AI is doing goes in its title, and a notification says when a reply is
+// done while you're in another tab or window
+
+const TAB = document.title;
+let toast = null;   // the notification on screen, if any
+const away = () => document.hidden || !document.hasFocus();
+
+function tab(text) {
+    document.title = text || TAB;
+}
+
+// Browsers only ask while you're clicking or typing, so this runs as a message is sent. They ask once and remember.
+// Phones can't show notifications from a plain page, so don't bother them.
+function askToNotify() {
+    if (touch || !("Notification" in window) || Notification.permission !== "default") return;
+    Notification.requestPermission()?.catch?.(() => { /* the title still says it */ });
+}
+
+function finished(c, failed) {
+    if (!away()) return tab();
+    tab(failed ? "✗ failed" : "✓ done");   // stays until you're back
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    try {
+        toast = new Notification(failed ? "the reply failed" : "done", { body: title(c), icon: "/__elu/static/favicon.png" });
+        toast.onclick = () => { window.focus(); toast?.close(); };
+    } catch { /* this browser won't show one: the title still says it */ }
+}
+
+function back() {
+    if (away()) return;
+    toast?.close();
+    toast = null;
+    if (!running) tab();
+}
+window.addEventListener("focus", back);
+document.addEventListener("visibilitychange", back);
+
 async function ask(text) {
     if (!modelPick.value) return void (notice.textContent = "no model to talk to yet.");
     const pics = pending.filter((f) => f.kind === "image"), files = pending.filter((f) => f.kind === "file");
@@ -652,6 +689,9 @@ async function answer() {
     save();
     showChat();
 
+    askToNotify();
+    toast?.close();
+    tab("thinking…");
     running = new AbortController();
     send.textContent = "stop";
     state.textContent = "thinking";
@@ -673,15 +713,20 @@ async function answer() {
     try {
         await warmUp(chat.model, running.signal, (secs) => {
             state.textContent = "loading model";
+            tab("loading model…");
             reply.meta = `loading the model into memory, ${duration(secs)} so far. it takes about 5 minutes; ` +
                 "you can lock your phone and come back.";
             redraw();
         });
         reply.meta = "";
+        tab("thinking…");
         started = performance.now();
         const history = chat.messages.slice(0, -1).filter((m) => !m.error).map(forModel);
         const d = await stream({ model: chat.model, messages: history, think: thinkOn(), chat: { id: chat.id, title: title(chat) } }, running.signal, (d, loading) => {
-            if (loading) return void (state.textContent = loading === "queued" ? "waiting your turn" : "loading model");
+            if (loading) {
+                state.textContent = loading === "queued" ? "waiting your turn" : "loading model";
+                return tab(`${state.textContent}…`);
+            }
             if (d.file) {
                 (reply.made ??= []).push(d.file);
                 return redraw();
@@ -689,6 +734,7 @@ async function answer() {
             reply.content += d.message?.content || "";
             reply.thinking += d.message?.thinking || "";
             if (reply.content || reply.thinking) state.textContent = "talking";
+            tab(split(reply).content ? "typing…" : "thinking…");
             redraw();
         });
         if (d) {
@@ -714,6 +760,7 @@ async function answer() {
         showChat();
         state.textContent = "warm";
         state.className = "green";
+        reply.meta === "stopped." ? tab() : finished(chat, !!reply.error);
     }
     if (!reply.error && !chat.titled) nameChat(chat);
 }
