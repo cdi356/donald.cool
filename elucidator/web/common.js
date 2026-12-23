@@ -38,9 +38,14 @@ function stamp(t) {
     return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+// always Donald's time, like donald.cool: EST, or EDT in summer
+const eastern = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short",
+});
+
 function startClock() {
     const clock = document.getElementById("clock");
-    const tick = () => { clock.textContent = new Date().toTimeString().slice(0, 8); };
+    const tick = () => { clock.textContent = eastern.format(new Date()); };
     tick();
     setInterval(tick, 1000);
 }

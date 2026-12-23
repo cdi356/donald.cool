@@ -16,8 +16,13 @@ const current = input.defaultValue;
 const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 let rolling = null;
 
+// always Donald's time, wherever the visitor is: EST, or EDT in summer
+const eastern = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/New_York", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit", timeZoneName: "short",
+});
+
 function tick() {
-    clock.textContent = new Date().toTimeString().slice(0, 8);
+    clock.textContent = eastern.format(new Date());
 }
 
 function reset() {
