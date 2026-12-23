@@ -12,6 +12,10 @@
 
 <aside id="side" aria-label="Chats">
     <button class="btn" id="new" type="button">+ new chat</button>
+    <label class="field owner-only" hidden><span>project</span><select id="project" aria-label="Project"></select></label>
+    <p class="owner-only side-links" hidden><button class="link" id="project-new" type="button">+ project</button>
+        <button class="link" id="project-edit" type="button" hidden>edit project</button></p>
+    <input id="find" class="find" type="search" placeholder="search chats" aria-label="Search chats" autocomplete="off">
     <nav id="recent" class="chatlist" aria-label="Recent chats"></nav>
     <details id="archive">
         <summary>archive <span id="archive-count"></span></summary>
@@ -36,8 +40,12 @@
 
 <div class="ai-bar">
     <label class="field"><span>model</span><select id="model" aria-label="Model"></select></label>
+    <label class="field owner-only" id="repo-field" hidden><span>repo</span><select id="repo" aria-label="Repo"></select>
+        <button class="btn" id="repo-files" type="button" hidden>files</button></label>
     <p class="controls">
         <button class="link" id="think" type="button" title="let the model reason before answering: better on hard questions, slower">think: off</button>
+        <button class="link" id="look" type="button" hidden title="let the AI search the repo and open files itself: slower, but you don't have to pick them">find files: off</button>
+        <button class="link" id="web" type="button" hidden title="let the AI search the web. what it searches for goes to Ollama's online service">web: off</button>
         <button class="link" id="del" type="button">delete this chat</button>
     </p>
 </div>
@@ -45,9 +53,11 @@
 <main id="log" aria-live="polite"></main>
 
 <form id="ask" class="ask">
+    <div id="meter" class="meter" hidden title="how much of the model's memory this chat fills. when it's full, the oldest messages are left out">
+        <span class="gbar"><span class="fill"></span></span> <span id="meter-text"></span></div>
     <div id="tray" class="tray" hidden></div>
     <div class="ask-row">
-        <button class="link" id="attach" type="button" title="attach pictures or files" aria-label="Attach pictures or files">+</button>
+        <button class="link" id="attach" type="button" title="attach pictures, PDFs, Word or text files" aria-label="Attach pictures or files">+</button>
         <input id="files" type="file" multiple hidden>
         <textarea id="prompt" rows="2" placeholder="ask elucidator&hellip;" aria-label="Message" enterkeyhint="send"></textarea>
         <button class="btn" id="send">send</button>
@@ -55,6 +65,30 @@
 </form>
 
 <p id="notice" role="status"></p>
+
+<aside id="preview" aria-label="Preview" hidden>
+    <p class="preview-top"><span id="preview-name"></span>
+        <button class="link" id="preview-reload" type="button">restart</button>
+        <button class="link" id="preview-close" type="button">close</button></p>
+    <iframe id="preview-frame" sandbox="allow-scripts allow-pointer-lock" referrerpolicy="no-referrer" title="The page the AI made"></iframe>
+</aside>
+
+<dialog id="files-box" aria-label="Pick files from the repo">
+    <p class="box-top"><span id="files-name"></span><button class="link" id="files-close" type="button">close</button></p>
+    <input id="files-find" class="find" type="search" placeholder="find a file" aria-label="Find a file" autocomplete="off">
+    <div id="files-list"></div>
+    <p class="box-foot"><button class="btn" id="files-add" type="button">add</button> <span id="files-sum" class="dim"></span></p>
+</dialog>
+
+<dialog id="project-box" aria-label="Project">
+    <form id="project-form">
+        <p class="box-top"><span id="project-title">project</span><button class="link" id="project-close" type="button">close</button></p>
+        <label>name<input id="project-name" maxlength="60" required autocomplete="off"></label>
+        <label>repo<select id="project-repo"></select></label>
+        <label>instructions<textarea id="project-text" rows="8" maxlength="4000" placeholder="what the AI should always know or do in this project. shorter is better: it takes up memory."></textarea></label>
+        <p class="box-foot"><button class="btn">save</button> <button class="link red" id="project-delete" type="button">delete project</button></p>
+    </form>
+</dialog>
 
 <nav class="keys">
     <a href="#" id="new-key">new chat</a>
@@ -64,6 +98,9 @@
 </nav>
 
 <script src="/__elu/static/common.js"></script>
+<script src="/__elu/static/md.js"></script>
+<script src="/__elu/static/ai-docs.js"></script>
+<script src="/__elu/static/ai-owner.js"></script>
 <script src="/__elu/static/ai.js"></script>
 </body>
 </html>

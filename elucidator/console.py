@@ -12,6 +12,7 @@ Settings live in config.json next to this file; links and the activity log live 
 """
 
 import argparse
+import base64
 import getpass
 import hashlib
 import hmac
@@ -36,6 +37,10 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import aifiles
+import aireplies
+import airepos
+import aistore
+import aitools
 
 try:
     import psutil
@@ -50,6 +55,9 @@ SHARES_PATH = DATA / "shares.json"
 INVITES_PATH = DATA / "invites.json"
 AI_INVITES_PATH = DATA / "ai-invites.json"
 AI_FILES_PATH = DATA / "ai-files.json"
+AI_CHATS_DIR = DATA / "ai-chats"
+AI_PROJECTS_PATH = DATA / "ai-projects.json"
+AI_UNDO_DIR = DATA / "ai-undo"
 ACTIVITY_PATH = DATA / "activity.jsonl"
 SOTD_PATH = DATA / "sotd.json"
 LOCAL_KEY_PATH = DATA / "local.key"
@@ -82,6 +90,9 @@ DEFAULTS = {
     "ai_model": "",  # model the chat page starts on; blank means the first one Ollama lists
     "ai_system": "",  # optional system prompt for every new chat
     "ai_files": True,  # the AI can make files for you: saved in "ai files" in the shared folder
+    "ai_repos": "",  # the folder your code repos are in, for the AI page; blank means Developer in your user folder, "off" hides it
+    "ai_context": 8192,  # the model's memory in tokens, used only when Ollama doesn't say
+    "ollama_key": "",  # a key from ollama.com lets the AI search the web; blank = no web search
     "ai_guests": True,  # friends with an invite can chat; page 480 switches this
     "ai_guest_model": "",  # the one model friends get; blank means ai_preload, then ai_model, then the first
     "ai_preload": "",  # model to keep loaded while nobody is at the PC, so chats answer at once; blank = off
@@ -101,6 +112,7 @@ STATIC_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
     ".svg": "image/svg+xml",
     ".png": "image/png",
 }
@@ -112,6 +124,12 @@ AUDIO_TYPES = {
 
 CSP = ("default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; "
        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+# A web page the AI made, shown beside the chat. "sandbox" gives it an address of its own that can't reach the chat,
+# the console or any login, and it can't send anything out. Scripts from the usual code libraries' hosts still load.
+PREVIEW_HOSTS = "https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://unpkg.com"
+PREVIEW_CSP = (f"sandbox allow-scripts allow-pointer-lock; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' data: blob: {PREVIEW_HOSTS}; "
+               f"style-src 'unsafe-inline' data: {PREVIEW_HOSTS}; font-src data: {PREVIEW_HOSTS}; img-src data: blob:; media-src data: blob:; "
+               "worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
 CONSOLE_CSP = CSP + "; frame-src https://open.spotify.com"  # page 485 previews the song of the day
 
 
@@ -1012,7 +1030,7 @@ class Preloader(threading.Thread):
         free = available_ram()
         if not buffer or free is None or free >= buffer:
             return
-        if time.time() - getattr(self.app, "ai_last_chat", 0) < 120:
+        if self.app.ai_replies.busy() or time.time() - getattr(self.app, "ai_last_chat", 0) < 120:
             return  # mid-chat: let it finish
         for name in self.loaded():
             try:
@@ -1066,6 +1084,10 @@ class App:
         self.invites = Invites(INVITES_PATH)
         self.ai_invites = Invites(AI_INVITES_PATH, length=8)  # these can last forever, so longer than the sim's
         self.ai_files = aifiles.AiFiles(AI_FILES_PATH, load_json, save_json)
+        self.ai_replies = aireplies.Replies()
+        self.ai_repos = airepos.Repos(lambda: self.cfg, [CONFIG_PATH, DATA], AI_UNDO_DIR)
+        self.ai_chats = aistore.Chats(AI_CHATS_DIR, load_json, save_json)
+        self.ai_projects = aistore.Projects(AI_PROJECTS_PATH, load_json, save_json)
         self.ai_code_flood = Limiter(tries=300)  # wrong ai codes from everyone together
         self.ai_turn = threading.Lock()  # friends' chats take turns, one reply at a time
         self.ai_owner_chats = 0          # donald's replies in progress; friends wait for these too
@@ -1178,7 +1200,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", extra.pop("Cache-Control", "no-store"))
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
-        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("X-Frame-Options", extra.pop("X-Frame-Options", "DENY"))
         self.send_header("Content-Security-Policy", extra.pop("Content-Security-Policy", CSP))
         for k, v in extra.items():
             self.send_header(k, v)
@@ -1199,11 +1221,13 @@ class Handler(BaseHTTPRequestHandler):
         path = (WEB / name).resolve()
         if path.parent != WEB.resolve() or not path.is_file() or path.suffix not in STATIC_TYPES:
             return self.send(404, b"not found")
+        if path.suffix == ".mjs":  # the PDF reader: big, and it doesn't change
+            extra = {"Cache-Control": "private, max-age=604800", **(extra or {})}
         self.send(200, path.read_bytes(), STATIC_TYPES[path.suffix], extra)
 
-    def body(self):
+    def body(self, limit=65536):
         n = int(self.headers.get("Content-Length") or 0)
-        if n > 65536:
+        if n > limit:
             raise ValueError("too big")
         return json.loads(self.rfile.read(n) or b"{}")
 
@@ -1794,17 +1818,75 @@ class Handler(BaseHTTPRequestHandler):
             return self.ai_models(guest)
         if post and path == "/api/chat":
             return self.ai_chat(guest)
-        if post and path == "/api/warm":
-            return self.ai_warm(guest)
+        if get and path == "/api/reply":
+            return self.ai_reply(query, guest)
+        if post and path in ("/api/stop", "/api/got"):
+            return self.ai_reply_note(path, guest)
         m = re.fullmatch(r"/files/([A-Za-z0-9_-]{16})", path)
         if m and get:
             return self.ai_file(m.group(1), guest)
+        m = re.fullmatch(r"/preview/([A-Za-z0-9_-]{16})", path)
+        if m and get:
+            return self.ai_preview(m.group(1), query.get("with", ""), guest)
         if get and path == "/files.zip":
             return self.ai_files_zip(query.get("ids", ""), guest)
         if post and path == "/api/chat-name":
             return self.ai_chat_name(guest)
         if post and path == "/api/logout":
             return self.json({"ok": True}, extra={"Set-Cookie": f"{AI_COOKIE}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax"})
+        if not guest:  # donald only from here on
+            return self.ai_owner(path, query, get, post)
+        return self.json({"error": "not found"}, 404)
+
+    def ai_owner(self, path, query, get, post):
+        """Repos, edits, projects and saved chats. Friends never get this far."""
+        app = self.app
+        try:
+            if get and path == "/api/repo/files":
+                return self.json({"files": list(app.ai_repos.files(query.get("repo", "")).items())})
+            if get and path == "/api/repo/file":
+                rel, text = app.ai_repos.read(query.get("repo", ""), query.get("path", ""))
+                return self.json({"path": rel, "text": text})
+            if post and path == "/api/repo/edit":
+                d = self.body(4 * 1024 * 1024)
+                blocks = [(str(find), str(put)) for find, put in d["blocks"]]
+                out = app.ai_repos.edit(str(d["repo"]), str(d["path"]), blocks, d.get("sha"), d.get("apply") is True)
+                if d.get("apply") is True:
+                    app.activity.add("ai-edit", name=f"{d['repo']}/{out['path']}", **self.where())
+                return self.json(out)
+            if post and path == "/api/repo/undo":
+                was = app.ai_repos.undo(self.body().get("undo", ""))
+                app.activity.add("ai-undo", name=f"{was['repo']}/{was['path']}", **self.where())
+                return self.json({"ok": True})
+            if get and path == "/api/projects":
+                return self.json({"projects": app.ai_projects.all()})
+            if post and path == "/api/projects":
+                return self.json(app.ai_projects.put(self.body()))
+            if post and path == "/api/projects/delete":
+                app.ai_projects.delete(str(self.body().get("id", "")))
+                return self.json({"ok": True})
+            if get and path == "/api/chats":
+                return self.json({"chats": app.ai_chats.all()})
+            m = re.fullmatch(r"/api/chats/([a-z0-9]{6,32})(/delete)?", path)
+            if m and get and not m.group(2):
+                found = app.ai_chats.get(m.group(1))
+                return self.json(found or {"error": "that chat isn't on the PC."}, 200 if found else 404)
+            if m and post and m.group(2):
+                app.ai_chats.delete(m.group(1))
+                return self.json({"ok": True})
+            if m and post:
+                d = self.body(AI_MAX_BODY)
+                chat = d["chat"]
+                if not isinstance(chat, dict) or chat.get("id") != m.group(1) or not isinstance(chat.get("messages"), list):
+                    return self.json({"error": "bad request"}, 400)
+                rev = app.ai_chats.put(m.group(1), int(d.get("rev") or 0), chat)
+                return self.json({"rev": rev} if rev else {"error": "changed on another device"}, 200 if rev else 409)
+        except airepos.Problem as e:
+            return self.json({"error": f"{e}."}, 409)
+        except aistore.Full:
+            return self.json({"error": "the PC's drive is nearly full."}, 507)
+        except (ValueError, TypeError, KeyError, AttributeError) as e:
+            return self.json({"error": str(e) if path == "/api/projects" else "bad request"}, 400)
         return self.json({"error": "not found"}, 404)
 
     def ollama(self, path, payload=None, timeout=10):
@@ -1820,15 +1902,17 @@ class Handler(BaseHTTPRequestHandler):
                 tags = json.load(r).get("models") or []
             try:
                 with self.ollama("/api/ps", timeout=3) as r:
-                    loaded = [m.get("name") for m in json.load(r).get("models") or []]
+                    running = json.load(r).get("models") or []
             except (OSError, ValueError):
-                loaded = []
+                running = []
+            loaded = [m.get("name") for m in running]
+            loaded_ctx = {m.get("name"): m.get("context_length") for m in running}
         except (OSError, ValueError):
             return self.json({"error": "Ollama isn't answering on the PC. Start Ollama, then try again."}, 503)
         models = [{"name": m.get("name"), "size": m.get("size"),
                    "params": (m.get("details") or {}).get("parameter_size", ""),
                    "family": (m.get("details") or {}).get("family", ""),
-                   "vision": self.ai_sees(m.get("name"))} for m in tags if m.get("name")]
+                   **self.ai_facts(m.get("name"), loaded_ctx.get(m.get("name")))} for m in tags if m.get("name")]
         models.sort(key=lambda m: m["name"])
         if guest:
             only = self.ai_guest_model([m["name"] for m in models])
@@ -1839,60 +1923,40 @@ class Handler(BaseHTTPRequestHandler):
         default = want if want in names else next((n for n in names if n.split(":")[0] == want), names[0] if names else "")
         self.json({"name": cfg["name"], "models": models, "default": default, "loaded": loaded,
                    "system": bool(cfg.get("ai_system")), "guest": bool(guest),
-                   "files": bool(self.app.ai_files.base(cfg))})
+                   "files": bool(self.app.ai_files.base(cfg)),
+                   "extra": len(str(cfg.get("ai_system") or "")) + (len(aifiles.HOWTO) if self.app.ai_files.base(cfg) else 0),
+                   **({} if guest else {"repos": self.app.ai_repos.names(), "web": bool(cfg.get("ollama_key")),
+                                        "projects": self.app.ai_projects.all()})})
 
-    def ai_sees(self, name):
-        """Whether a model can look at images, asked of Ollama once per model and remembered."""
-        seen = self.app.__dict__.setdefault("ai_vision", {})
+    def ai_facts(self, name, context=None):
+        """What a model can do (see pictures, use tools) and how much it can hold in memory, in tokens.
+        Asked of Ollama once per model and remembered. The size it's loaded with, if it is, beats the rest."""
+        seen = self.app.__dict__.setdefault("ai_known", {})
         if name not in seen:
             try:
                 with self.ollama("/api/show", {"model": name}, timeout=5) as r:
-                    seen[name] = "vision" in (json.load(r).get("capabilities") or [])
+                    d = json.load(r)
+                can = d.get("capabilities") or []
+                m = re.search(r"^num_ctx\s+(\d+)", str(d.get("parameters") or ""), re.M)
+                seen[name] = {"vision": "vision" in can, "tools": "tools" in can, "context": int(m.group(1)) if m else 0}
             except (OSError, ValueError):
-                return False
-        return seen[name]
-
-    def ai_warm(self, guest=None):
-        """Start loading a model and answer at once. A big model takes minutes to load from disk, longer
-        than a phone keeps one request open, so the page asks for this, then checks /api/models until
-        the model shows as loaded, and only then sends the chat."""
-        try:
-            n = int(self.headers.get("Content-Length") or 0)
-            model = str(json.loads(self.rfile.read(min(n, 4096)) or b"{}").get("model") or "")
-        except (ValueError, AttributeError):
-            return self.json({"error": "bad request"}, 400)
-        if guest:
-            try:
-                model = self.ai_only_model()
-            except (OSError, ValueError):
-                return self.json({"error": "Ollama isn't answering on the PC."}, 503)
-        if not model:
-            return self.json({"error": "bad request"}, 400)
-        warming = self.app.__dict__.setdefault("ai_warming", {})
-        if time.time() - warming.get(model, 0) > 900:  # one load at a time per model
-            warming[model] = time.time()
-
-            def load():
-                try:
-                    with self.ollama("/api/generate", {"model": model}, timeout=900) as r:
-                        r.read()
-                except OSError:
-                    pass
-                finally:
-                    warming.pop(model, None)
-
-            threading.Thread(target=load, daemon=True).start()
-        self.json({"ok": True})
+                return {"vision": False, "tools": False, "context": context or int(self.app.cfg["ai_context"])}
+        if context:
+            seen[name]["context"] = context
+        return {**seen[name], "context": seen[name]["context"] or int(self.app.cfg["ai_context"])}
 
     def ai_chat(self, guest=None):
+        """Start a reply, then follow it. It carries on if the page goes away: see aireplies.py."""
+        app, cfg = self.app, self.app.cfg
         if not guest:
-            self.app.ai_last_chat = time.time()  # the preloader keeps the model while donald's chats come in
+            app.ai_last_chat = time.time()  # the preloader keeps the model while donald's chats come in
         n = int(self.headers.get("Content-Length") or 0)
         if n > (AI_GUEST_BODY if guest else AI_MAX_BODY):
             return self.json({"error": "that's too much to send at once. try smaller files, or start a new chat."}, 413)
         try:
             data = json.loads(self.rfile.read(n) or b"{}")
             model = str(data.get("model") or "")
+            key = str(data.get("reply") or secrets.token_hex(12))
             messages = []
             for m in data.get("messages") or []:
                 msg = {"role": str(m["role"]), "content": str(m["content"])}
@@ -1904,73 +1968,240 @@ class Handler(BaseHTTPRequestHandler):
                 messages.append(msg)
         except (ValueError, TypeError, KeyError, AttributeError):
             return self.json({"error": "bad request"}, 400)
-        if not model or not messages or any(m["role"] not in ("user", "assistant", "system") for m in messages):
+        if not model or not messages or any(m["role"] not in ("user", "assistant", "system") for m in messages) \
+                or not re.fullmatch(r"[a-z0-9]{16,32}", key):
             return self.json({"error": "bad request"}, 400)
-        system = str(self.app.cfg.get("ai_system") or "")
-        files = None
+        going = app.ai_replies.find(guest, key)
+        if going:  # the page asked again because the first answer never reached it
+            return self.ai_follow(going, guest)
+        naming = bool(data.get("naming"))
+        system = [str(cfg.get("ai_system") or "")]
+        files = tools = None
         chat = aifiles.chat_info(data, guest)
-        if chat and not data.get("naming") and self.app.ai_files.base(self.app.cfg):
-            friend = self.app.ai_invites.valid(guest) if guest else None
-            whose = f" ({friend['note'] or 'a friend'})" if friend else ""
-            saved = lambda f: self.app.activity.add("ai-file", name=f["name"] + whose, **self.where())
-            files = aifiles.Collector(self.app.ai_files, self.app.cfg, chat, saved)
-            system = f"{system}\n\n{aifiles.HOWTO}".strip()
+        if chat and app.ai_files.base(cfg):
+            system.append(aifiles.HOWTO)
+            if not naming:
+                friend = app.ai_invites.valid(guest) if guest else None
+                whose, where = f" ({friend['note'] or 'a friend'})" if friend else "", self.where()
+                saved = lambda f: app.activity.add("ai-file", name=f["name"] + whose, **where)
+                files = aifiles.Collector(app.ai_files, cfg, chat, saved)
+        if not guest:
+            project = app.ai_projects.get(str(data.get("project") or ""))
+            if project and project["instructions"]:
+                system.append(project["instructions"])
+            repo = str(data.get("repo") or "")
+            repo = repo if repo in app.ai_repos.names() else ""
+            can = self.ai_facts(model)["tools"]
+            look, web = repo if data.get("look") and can else "", str(cfg.get("ollama_key") or "") if data.get("web") and can else ""
+            if repo:
+                system.append(airepos.HOWTO.format(repo=repo))
+            if look:
+                system.append(airepos.LOOK)
+            if web:
+                system.append(aitools.WEB_HOWTO)
+            if look or web:
+                typed = "\n".join(str(m.get("typed") or "") for m in data["messages"] if m["role"] == "user")
+                tools = aitools.Tools(app.ai_repos, look, web, typed)
+        system = "\n\n".join(x for x in system if x)
         if system and messages[0]["role"] != "system":
             messages.insert(0, {"role": "system", "content": system})
         payload = {"model": model, "messages": messages, "stream": True}
         if isinstance(data.get("think"), bool):
             payload["think"] = data["think"]
+        if tools:
+            payload["tools"] = tools.specs
         if guest:
             try:
-                model = payload["model"] = self.ai_only_model()
+                payload["model"] = self.ai_only_model()
             except (OSError, ValueError):
                 return self.json({"error": "Ollama isn't answering on the PC."}, 503)
             payload["think"] = False
             payload["options"] = {"num_predict": AI_GUEST_TOKENS}
-            if not data.get("naming"):  # the page also asks for a title after a first reply; that isn't a message
-                item = self.app.ai_invites.valid(guest)
-                if item and not item["uses"]:
-                    self.app.activity.add("ai-invite-used", name=item["note"] or "ai invite", **self.where())
-                self.app.ai_invites.used(guest)
+        if naming:
+            payload["options"] = {"num_predict": 60 if payload.get("think") is not True else 1500}
+        reply = app.ai_replies.start(guest, key, lambda r: self.ai_work(r, payload, guest, files, None if naming else tools))
+        if not reply:
+            return self.json({"error": "you already have a few replies on the way. wait for one to finish."}, 429)
+        if guest and not naming:  # the page also asks for a title after a first reply; that isn't a message
+            item = app.ai_invites.valid(guest)
+            if item and not item["uses"]:
+                app.activity.add("ai-invite-used", name=item["note"] or "ai invite", **self.where())
+            app.ai_invites.used(guest)
+        self.ai_follow(reply, guest)
+
+    def ai_reply(self, query, guest=None):
+        """Pick a reply back up, from its beginning. With peek, only say whether it's finished."""
+        reply = self.app.ai_replies.find(guest, query.get("id", ""))
+        if not reply:
+            return self.json({"error": "the PC doesn't have that reply any more."}, 404)
+        if query.get("peek"):
+            return self.json({"done": reply.done})
+        self.ai_follow(reply, guest)
+
+    def ai_reply_note(self, path, guest=None):
+        """The page says stop, or that it has the whole reply saved."""
+        try:
+            reply = self.app.ai_replies.find(guest, str(self.body().get("id", "")))
+        except (ValueError, AttributeError):
+            return self.json({"error": "bad request"}, 400)
+        if reply and path == "/api/stop":
+            reply.stop()
+        elif reply:
+            reply.got = time.time()
+        self.json({"ok": True})
+
+    def ai_follow(self, reply, guest=None):
         # Server-sent events, so Cloudflare passes each piece along as it comes instead of holding the reply.
-        # They start right away: a big model can take minutes to load from disk, and Cloudflare drops a
-        # request that sends nothing for 100 seconds, so a comment line goes out every 15 seconds meanwhile.
+        # Something goes out at least every 10 seconds, since Cloudflare drops a request that's silent for 100.
         self.head(200, "text/event-stream; charset=utf-8", extra={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
         self.close_connection = True
-        if not guest:
-            with self.app.ai_count:
-                self.app.ai_owner_chats += 1
-            try:
-                return self.ai_stream(payload, files=files)
-            finally:
-                with self.app.ai_count:
-                    self.app.ai_owner_chats -= 1
-        if not self.ai_wait_turn(guest):
-            return
-        try:
-            self.ai_stream(payload, guest, files)
-        finally:
-            self.app.ai_turn.release()
+        for news in reply.follow():
+            if isinstance(news, str):
+                self.wfile.write(f": {news}\n\n".encode())
+            else:
+                self.wfile.write(b"".join(b"data: " + json.dumps(e).encode() + b"\n\n" for e in news))
+            self.wfile.flush()
 
-    def ai_wait_turn(self, guest):
-        """Hold a friend's chat until no other friend's reply, and none of donald's, is running.
-        True once it's their turn; False if they left, or were locked out while waiting."""
-        ticks = 0
+    # The rest runs in the reply's own thread, after the request that started it may be long gone,
+    # so it must not touch the connection.
+
+    def ai_work(self, reply, payload, guest=None, files=None, tools=None):
+        app = self.app
+        if guest:
+            self.ai_wait_turn(reply, guest)
+            try:
+                return self.ai_write(reply, payload, guest, files)
+            finally:
+                app.ai_turn.release()
+        with app.ai_count:
+            app.ai_owner_chats += 1
         try:
-            while True:
-                if not self.ai_guest_ok(guest):
-                    self.wfile.write(b"data: " + json.dumps({"error": "this chat was closed by donald."}).encode() + b"\n\n")
-                    return False
-                if not self.app.ai_owner_chats and self.app.ai_turn.acquire(timeout=1):
-                    return True
-                if ticks % 5 == 0:
-                    self.wfile.write(b": queued\n\n")
-                    self.wfile.flush()
-                ticks += 1
-                if self.app.ai_owner_chats:
-                    time.sleep(1)
-        except OSError:
-            return False
+            self.ai_write(reply, payload, None, files, tools)
+        finally:
+            with app.ai_count:
+                app.ai_owner_chats -= 1
+            app.ai_last_chat = time.time()
+
+    def ai_wait_turn(self, reply, guest):
+        """Hold a friend's chat until no other friend's reply, and none of donald's, is running."""
+        while True:
+            if reply.stopped:
+                raise aireplies.Stopped
+            if not self.ai_guest_ok(guest):
+                raise aireplies.Stopped("this chat was closed by donald.")
+            if self.app.ai_owner_chats:
+                time.sleep(1)
+            elif self.app.ai_turn.acquire(timeout=1):
+                return
+
+    def ai_watch_load(self, reply, model):
+        """While nothing has come back yet, tell the page whether the model is loading or reading.
+        Also ends a friend's reply if their invite ends before the first word."""
+        while not reply.done and reply.status in ("loading", "reading"):
+            if reply.by and not self.ai_guest_ok(reply.by):
+                return reply.hang_up()
+            try:
+                with self.ollama("/api/ps", timeout=3) as r:
+                    names = [m.get("name") for m in json.load(r).get("models") or []]
+                if reply.status in ("loading", "reading"):
+                    reply.say("reading" if model in names else "loading")
+            except (OSError, ValueError):
+                pass
+            time.sleep(3)
+
+    def ai_write(self, reply, payload, guest=None, files=None, tools=None):
+        """Ask Ollama and pass the answer on. When the model uses a tool, do that and ask again."""
+        model, tries, rounds, written = payload["model"], 0, 0, 0
+        reply.say("loading")
+        threading.Thread(target=self.ai_watch_load, args=(reply, model), daemon=True).start()
+        while True:
+            said, thought, calls, last = "", "", [], None
+            try:
+                for d in aireplies.ask_ollama(reply, str(self.app.cfg["ollama_url"]), payload):
+                    if guest and not self.ai_guest_ok(guest):
+                        raise aireplies.Stopped("this chat was closed by donald.")
+                    if d.get("error"):
+                        return reply.emit({"error": ollama_error(str(d["error"]), model)})
+                    msg = d.get("message") or {}
+                    calls += msg.get("tool_calls") or []
+                    said += msg.get("content") or ""
+                    thought += msg.get("thinking") or ""
+                    if msg.get("content") or msg.get("thinking"):
+                        reply.say("writing")
+                        reply.emit({"message": {k: msg[k] for k in ("content", "thinking") if msg.get(k)}})
+                    if files:  # files go out before the line that says done
+                        for f in files.feed(msg.get("content") or "", bool(d.get("done")) and not calls):
+                            reply.emit({"file": f})
+                    if d.get("done"):
+                        last = d
+            except OSError as e:
+                if guest and not self.ai_guest_ok(guest):
+                    raise aireplies.Stopped("this chat was closed by donald.") from None
+                if said or thought or tries >= 3:
+                    print(f"ai reply: {e!r}")
+                    return reply.emit({"error": "Ollama stopped partway. tap retry." if said or thought
+                                       else "Ollama isn't answering on the PC. Start Ollama, then try again."})
+                tries += 1  # it may be starting up, or was just restarted
+                for _ in range(10):
+                    if reply.stopped:
+                        raise aireplies.Stopped from None
+                    time.sleep(.5)
+                continue
+            written += last.get("eval_count") or 0
+            if not calls or not tools:
+                keep = ("done", "done_reason", "eval_count", "eval_duration", "prompt_eval_count", "prompt_eval_duration")
+                return reply.emit({**{k: last[k] for k in keep if k in last}, "written": written, "rounds": rounds})
+            if said and not said.endswith("\n"):
+                reply.emit({"message": {"content": "\n\n"}})
+                if files:
+                    files.feed("\n\n")
+            used = (last.get("prompt_eval_count") or 0) + (last.get("eval_count") or 0)
+            room = (self.ai_facts(model)["context"] - used - aitools.RESERVE) * 3  # tokens to characters, on the safe side
+            payload["messages"].append({"role": "assistant", "content": said, "tool_calls": calls, **({"thinking": thought} if thought else {})})
+            for call in calls[:6]:
+                if reply.stopped:
+                    raise aireplies.Stopped
+                fn = call.get("function") or {}
+                name = str(fn.get("name") or "")
+                reply.say("looking")
+                text, note = tools.run(name, fn.get("arguments"), room)
+                room -= len(text)
+                payload["messages"].append({"role": "tool", "tool_name": name, "content": text})
+                if note:
+                    reply.emit({"step": note})
+            rounds += 1
+            if rounds >= aitools.MAX_ROUNDS or room < 1000:
+                payload.pop("tools", None)  # time to answer
+                tools = None
+            reply.say("reading")
+
+    def ai_preview(self, key, others, guest=None):
+        """A web page the AI made, shown in a sealed frame. Styles and scripts it wrote alongside are put inline."""
+        app = self.app
+        found = app.ai_files.find(app.cfg, key, guest)
+        if not found or not found[1].lower().endswith((".html", ".htm", ".svg")):
+            return self.send(404, b"that page isn't on the PC any more.")
+        page = found[0].read_text("utf-8", "replace")
+        if found[1].lower().endswith(".svg"):
+            page = f'<!DOCTYPE html><body style="margin:0;background:#fff">{page}'
+        beside = {}
+        for k in others.split(",")[:aifiles.MAX_FILES]:
+            f = app.ai_files.find(app.cfg, k, guest) if k else None
+            if f and f[1].lower().endswith((".css", ".js")):
+                beside[f[1].lower()] = f[0]
+
+        def inline(m):
+            name = re.split(r"[/\\]", m.group(2).split("?")[0])[-1].lower()
+            if name not in beside or "://" in m.group(2):
+                return m.group(0)
+            kind = "text/css" if name.endswith(".css") else "text/javascript"
+            data = base64.b64encode(beside[name].read_bytes()).decode()
+            return m.group(0).replace(m.group(2), f"data:{kind};charset=utf-8;base64,{data}", 1)
+
+        page = re.sub(r"""<link\b[^>]*?\bhref=(["'])(.*?)\1[^>]*>""", inline, page, flags=re.I | re.S)
+        page = re.sub(r"""<script\b[^>]*?\bsrc=(["'])(.*?)\1[^>]*>\s*</script\s*>""", inline, page, flags=re.I | re.S)
+        self.send(200, page.encode("utf-8", "replace"), "text/html; charset=utf-8",
+                  {"Content-Security-Policy": PREVIEW_CSP, "X-Frame-Options": "SAMEORIGIN"})
 
     def ai_file(self, key, guest=None):
         """A file the AI made, always as a download: it never opens as a page on this address."""
@@ -2004,73 +2235,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"error": "bad request"}, 400)
         self.app.ai_files.rename(self.app.cfg, chat)
         self.json({"ok": True})
-
-    @staticmethod
-    def ai_new_files(files, line):
-        """Files finished by this line of the reply, as events for the page."""
-        try:
-            d = json.loads(line)
-            made = files.feed((d.get("message") or {}).get("content") or "", bool(d.get("done")))
-        except (ValueError, AttributeError):
-            return []
-        return [b"data: " + json.dumps({"file": f}).encode() + b"\n\n" for f in made]
-
-    def ai_stream(self, payload, guest=None, files=None):
-        model, opened = payload["model"], {}
-
-        def connect():
-            try:
-                opened["up"] = self.ollama("/api/chat", payload, timeout=900)
-            except urllib.error.HTTPError as e:
-                try:
-                    msg = json.loads(e.read() or b"{}").get("error") or str(e)
-                except ValueError:
-                    msg = str(e)
-                opened["error"] = ollama_error(msg, model)
-            except OSError:
-                opened["error"] = "Ollama isn't answering on the PC. Start Ollama, then try again."
-
-        waiter = threading.Thread(target=connect, daemon=True)
-        waiter.start()
-        try:
-            while waiter.is_alive():
-                waiter.join(15)
-                if waiter.is_alive():
-                    self.wfile.write(b": loading\n\n")
-                    self.wfile.flush()
-        except OSError:
-            waiter.join()  # the page went away while the model loaded: let go of Ollama's reply too
-            if "up" in opened:
-                opened["up"].close()
-            return
-        if "error" in opened:
-            try:
-                self.wfile.write(b"data: " + json.dumps({"error": opened["error"]}).encode() + b"\n\n")
-            except OSError:
-                pass
-            return
-        up = opened["up"]
-        try:
-            with up:
-                for line in up:
-                    if guest and not self.ai_guest_ok(guest):
-                        line = json.dumps({"error": "this chat was closed by donald."}).encode()
-                        self.wfile.write(b"data: " + line + b"\n\n")
-                        break
-                    line = line.strip()
-                    if line.startswith(b'{"error"'):
-                        try:
-                            line = json.dumps({"error": ollama_error(json.loads(line)["error"], model)}).encode()
-                        except (ValueError, KeyError, TypeError):
-                            pass
-                    if line:
-                        # files go first: the page stops caring after the line that says done
-                        for event in self.ai_new_files(files, line) if files else ():
-                            self.wfile.write(event)
-                        self.wfile.write(b"data: " + line + b"\n\n")
-                        self.wfile.flush()
-        except OSError:
-            pass  # the page hit stop or went away: closing our end tells Ollama to stop too
 
     def list_ai_invites(self):
         rows = [{"token": t, "code": self.ai_code(t), "url": self.ai_invite_url(t), "live": Invites.live(i), **i}

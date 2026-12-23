@@ -569,7 +569,7 @@ async function showLinks() {
 const KIND = {
     "login": ["logged in", "green"], "login-failed": ["wrong password", "red"], "download": ["downloaded", "cyan"],
     "link-made": ["link made", "yellow"], "invite-made": ["sim invite made", "yellow"],
-    "invite-used": ["joined the sim", "cyan"], "invite-revoked": ["sim invite ended", "yellow"], "fetched": ["saved to device", "cyan"], "sim-started": ["sim switched on", "green"], "sim-stopped": ["sim switched off", "red"], "link-revoked": ["link deleted", "yellow"], "logout-all": ["signed all out", "magenta"], "ai-opened": ["opened ai chat", "cyan"], "ai-file": ["ai made a file", "cyan"],
+    "invite-used": ["joined the sim", "cyan"], "invite-revoked": ["sim invite ended", "yellow"], "fetched": ["saved to device", "cyan"], "sim-started": ["sim switched on", "green"], "sim-stopped": ["sim switched off", "red"], "link-revoked": ["link deleted", "yellow"], "logout-all": ["signed all out", "magenta"], "ai-opened": ["opened ai chat", "cyan"], "ai-file": ["ai made a file", "cyan"], "ai-edit": ["ai edit applied", "yellow"], "ai-undo": ["ai edit undone", "yellow"],
     "ai-invite-made": ["ai invite made", "yellow"], "ai-invite-used": ["started ai chat", "cyan"], "ai-invite-revoked": ["ai invite ended", "yellow"],
     "sotd-set": ["posted the sotd", "green"], "sotd-cleared": ["took the sotd down", "yellow"],
     "ai-guests-on": ["ai open to friends", "green"], "ai-guests-off": ["ai paused for friends", "red"],
