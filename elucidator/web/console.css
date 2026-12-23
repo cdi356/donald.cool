@@ -236,6 +236,11 @@ pre .add { color: #0f0; } pre .cut { color: #f66; }
 .edit-box { display: block; width: 100%; font: inherit; background: #000; color: #0f0; border: 2px solid #00f; padding: .2em .5ch; border-radius: 0; resize: vertical; }
 .edit-box:focus { outline: none; border-color: #0f0; }
 
+/* messages waiting for the reply before them */
+.waiting { border-left: 1ch solid #00f; padding-left: 1ch; }
+.waiting .body { max-height: 6em; overflow: hidden; }
+.waiting .acts { align-items: center; }
+
 /* changes to a repo's files */
 .made.edit { border-left-color: #ff0; }
 .made .warn { color: #ff0; }

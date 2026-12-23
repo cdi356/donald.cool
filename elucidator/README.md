@@ -103,6 +103,9 @@ console password, and friends get in with an invite you make on page 480.
 - **Replies finish without you.** Close the page or let the phone sleep: the PC keeps writing, and the reply is there when
   you're back, on any device. It waits in the PC's memory for a day, so restarting the console loses one that hasn't been
   picked up. You can start another chat meanwhile. **stop** ends a reply and tells Ollama to stop too.
+- **Send while it's still replying.** Your message waits in line and goes out when the reply finishes. **send now** doesn't wait: the
+  reply stops where it is and keeps what's written, your message is answered, and the AI is asked to finish the rest. After **stop**
+  or an error, waiting messages stay put until you press **send now**.
 - **edit** under a message you sent changes it and asks again; what came after it is replaced. **another answer** asks the
   same thing again and keeps every version: ◄ and ► switch between them.
 - **The memory meter** over the message box shows how much of the model's memory the chat fills, and roughly how long a long
