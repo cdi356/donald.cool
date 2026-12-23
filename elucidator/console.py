@@ -62,6 +62,9 @@ AI_GUEST_TOKENS = 4096  # longest reply a friend gets: room for a whole file, bu
 PLAY_PASS = "/__elu/pass"  # the one path the console keeps for itself on the game's address
 PBKDF2_ITERS = 600_000
 TOKEN_RE = r"[A-Za-z0-9_-]{8,32}"
+# the sim is VR or desktop only: phones and tablets get a short note instead. Headsets say "Android" or "Mobile" too, so they're let through first.
+HEADSET_RE = re.compile(r"OculusBrowser|Quest|Pico|Wolvic|Mobile VR", re.I)
+MOBILE_RE = re.compile(r"Android|iPhone|iPad|iPod|Mobile|Silk|Kindle|BlackBerry|IEMobile|Opera Mini", re.I)
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # keep pythonw from flashing consoles
 WINDOWS = sys.platform == "win32"
 
@@ -1529,6 +1532,10 @@ class Handler(BaseHTTPRequestHandler):
         get = self.command in ("GET", "HEAD")
         if path.startswith("/__elu/static/") and get:  # the code page's own files, out of the game's way
             return self.static(path[len("/__elu/static/"):])
+        if self.on_mobile():
+            if get and "upgrade" not in (self.headers.get("Connection") or "").lower():
+                return self.redirect("/") if path != "/" else self.static("mobile.html")
+            return self.send(403, b"the sim doesn't run on phones or tablets.")
         if path == PLAY_PASS and get:
             if query.get("invite"):
                 return self.use_invite(query["invite"])
@@ -1553,6 +1560,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self.redirect("/")
             return self.static("join.html")  # type an invite code, or log in if you're donald
         return self.send(401, b"locked")
+
+    def on_mobile(self):
+        ua = self.headers.get("User-Agent") or ""
+        if HEADSET_RE.search(ua):
+            return False
+        return bool(MOBILE_RE.search(ua)) or self.headers.get("Sec-CH-UA-Mobile") == "?1"
 
     def let_in(self, cookie, age):
         self.send(303, extra={"Location": "/", "Set-Cookie":
