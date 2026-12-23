@@ -153,6 +153,9 @@ console password, and friends get in with an invite you make on page 480.
   - When it suggests a change you see the red and green lines. Nothing is saved until you press **apply**, and only if the file
     hasn't changed since. **undo** puts the old version back, as long as the file hasn't changed again.
   - Files git ignores are never shown to it, nor `.env` files, keys, the console's `config.json` or its `data` folder.
+  - Scripts that run when you open them (`.bat`, `.cmd`, `.ps1`, `.reg` and similar), files that can run by themselves, and this
+    console's own code show a warning, and the button says **apply anyway**. Programs, installers and shortcuts are refused,
+    same as in the AI's downloads.
   - It never runs anything. Read a change before you apply it, above all to a program that starts by itself, like this console.
 - **Projects (only you):** a project has its own instructions and repo. Pick one on the left to see only its chats; new chats join it.
 - **Web search (only you)** is off until you add a key: make a free account at ollama.com, create a key under Settings → Keys, and put

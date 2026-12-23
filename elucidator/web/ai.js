@@ -314,7 +314,7 @@ function split(m) {
 // aifiles.py on the PC finds files by the same rules, so the nth file here is the nth one it saved.
 function pieces(content, edits) {
     const out = [];
-    let prose = [], file = null, end = "";
+    let prose = [], file = null, end = "", wrapped = false;
     const flush = () => {
         const text = prose.join("\n").replace(/^\n+|\n+$/g, "");
         if (text) out.push({ text });
@@ -324,7 +324,15 @@ function pieces(content, edits) {
         if (!file) {
             const m = line.match(/^\s*<file\s+name=(["'])(.{1,200}?)\1\s*>([^]*)$/);
             const e = !m && edits && line.match(/^\s*<edit\s+file=(["'])(.{1,300}?)\1\s*>([^]*)$/);
+            if (wrapped && !m && !e && line.trim()) {   // so the ``` that closes it goes too
+                wrapped = false;
+                if (/^\s*```\s*$/.test(line)) continue;
+            }
             if (!m && !e) { prose.push(line); continue; }
+            if (e && /^\s*```\w*\s*$/.test(prose.at(-1) || "")) {   // models like to wrap an edit in ```
+                prose.pop();
+                wrapped = true;
+            }
             flush();
             file = m ? { file: m[2], lines: [], open: true } : { edit: e[2], lines: [], open: true };
             end = m ? "</file>" : "</edit>";

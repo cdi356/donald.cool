@@ -238,6 +238,7 @@ pre .add { color: #0f0; } pre .cut { color: #f66; }
 
 /* changes to a repo's files */
 .made.edit { border-left-color: #ff0; }
+.made .warn { color: #ff0; }
 .made .btn:disabled { opacity: .5; }
 .msg .body .diff { white-space: pre; max-height: 60vh; overflow: auto; color: #aaa; font-size: .85em; }
 .diff span { display: block; min-width: max-content; height: 1.35em; }
