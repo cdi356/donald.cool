@@ -103,6 +103,9 @@ console password, and friends get in with an invite you make on page 480.
 - **Replies finish without you.** Close the page or let the phone sleep: the PC keeps writing, and the reply is there when
   you're back, on any device. It waits in the PC's memory for a day, so restarting the console loses one that hasn't been
   picked up. You can start another chat meanwhile. **stop** ends a reply and tells Ollama to stop too.
+- **Send while it's still replying.** Your message waits in line and goes out when the reply finishes. **send now** doesn't wait: the
+  reply stops where it is and keeps what's written, your message is answered, and the AI is asked to finish the rest. After **stop**
+  or an error, waiting messages stay put until you press **send now**.
 - **edit** under a message you sent changes it and asks again; what came after it is replaced. **another answer** asks the
   same thing again and keeps every version: ◄ and ► switch between them.
 - **The memory meter** over the message box shows how much of the model's memory the chat fills, and roughly how long a long
@@ -153,6 +156,9 @@ console password, and friends get in with an invite you make on page 480.
   - When it suggests a change you see the red and green lines. Nothing is saved until you press **apply**, and only if the file
     hasn't changed since. **undo** puts the old version back, as long as the file hasn't changed again.
   - Files git ignores are never shown to it, nor `.env` files, keys, the console's `config.json` or its `data` folder.
+  - Scripts that run when you open them (`.bat`, `.cmd`, `.ps1`, `.reg` and similar), files that can run by themselves, and this
+    console's own code show a warning, and the button says **apply anyway**. Programs, installers and shortcuts are refused,
+    same as in the AI's downloads.
   - It never runs anything. Read a change before you apply it, above all to a program that starts by itself, like this console.
 - **Projects (only you):** a project has its own instructions and repo. Pick one on the left to see only its chats; new chats join it.
 - **Web search (only you)** is off until you add a key: make a free account at ollama.com, create a key under Settings → Keys, and put

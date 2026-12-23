@@ -4,6 +4,8 @@ Only donald gets this, never friends (console.py checks). What keeps it safe:
   - A path only works if it's in the repo's own file list, so nothing outside the repo can be read.
   - Files git ignores aren't listed, nor are ones that usually hold secrets (.env, keys), nor the console's
     own settings and data.
+  - The kinds of file the AI chat won't make as downloads (programs, installers, shortcuts) are refused here too.
+    Scripts are allowed, but only after donald has seen a warning.
   - Nothing here runs a file. An edit is written only when donald presses apply, only if the file hasn't
     changed since he saw the diff, and the old version is kept so it can be undone.
 """
@@ -21,6 +23,8 @@ import threading
 import time
 from pathlib import Path
 
+from aifiles import REFUSED, REFUSED_NAMES
+
 MAX_FILES = 8000
 MAX_READ = 4 * 1024 * 1024
 MAX_UNDO = 200
@@ -34,6 +38,9 @@ FINE = re.compile(r"\.env\.(example|sample|template)", re.I)
 BINARY = set("""png jpg jpeg gif webp avif bmp ico icns psd tga dds exr hdr mp3 wav flac ogg opus m4a aac aif aiff mp4 mov mkv
     avi webm zip gz tgz 7z rar tar xz bz2 jar war exe dll so dylib pdb obj o a lib bin dat iso class pyc pyd wasm woff woff2 ttf
     otf eot pdf doc docx xls xlsx ppt pptx glb blend fbx uasset umap sqlite sqlite3 db gguf safetensors onnx pt npz npy parquet""".split())
+# Files that run a program when they're opened, or by themselves. A repo can need them, so they get a warning, not a no.
+SCRIPTS = set("bat cmd ps1 psm1 psd1 ps1xml vbs vbe jse wsf wsh ws sct reg inf ahk sh bash command".split())
+BY_ITSELF = re.compile(r"(\.vscode/(tasks|launch|settings)\.json|\.github/workflows/.+|\.(git)?hooks/.+|\.husky/.+)", re.I)
 DEVICES = re.compile(r"(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(COM|LPT)[0-9¹²³])", re.I)
 
 HOWTO = """You are helping with the code repository "{repo}" on the user's PC. You can suggest changes to its files. The user sees each change and decides whether to save it. Write a change exactly like this, with every marker on its own line:
@@ -232,7 +239,18 @@ class Repos:
             raise Problem(f"{rel} already exists, but the AI page can't open it")
         return rel, path
 
-    def edit(self, repo, rel, blocks, sha=None, apply=False):
+    def warning(self, rel, path):
+        """What donald should know before saving this file, or None."""
+        ext = rel.rpartition(".")[2].lower()
+        if any(path.resolve().is_relative_to(p.parent) for p in self.private):
+            return "this is part of the console itself, which runs on this PC all the time. read every line first"
+        if ext in SCRIPTS:
+            return f"this is a .{ext} script. opening it runs commands on the PC, so read every line first"
+        if BY_ITSELF.search(rel):
+            return "a file like this can run commands by itself, without anyone opening it. read every line first"
+        return None
+
+    def edit(self, repo, rel, blocks, sha=None, apply=False, warned=False):
         """Work out an edit. With apply, save it too, but only if the file is still the one in the diff."""
         try:
             rel, path = self.path(repo, rel)
@@ -242,6 +260,9 @@ class Repos:
                 raise
             rel, path = self.new_path(repo, rel)
             raw = None
+        name = rel.rpartition("/")[2].lower()
+        if name.rpartition(".")[2] in REFUSED or name in REFUSED_NAMES:
+            raise Problem(f"the AI may not write {'.' + name.rpartition('.')[2] if name not in REFUSED_NAMES else name} files")
         text, bom, crlf = decode(raw) if raw is not None else ("", False, False)
         if raw and any(not find.strip() for find, _ in blocks):
             raise Problem(f"{rel} already exists, and the edit doesn't say which lines to replace")
@@ -252,9 +273,12 @@ class Repos:
             raise Problem("this edit doesn't change anything")
         now = hashlib.sha256(raw or b"").hexdigest() if raw is not None else "new"
         diff, added, removed = compare(text, new)
-        out = {"path": rel, "new": raw is None, "sha": now, "diff": diff, "added": added, "removed": removed}
+        out = {"path": rel, "new": raw is None, "sha": now, "diff": diff, "added": added, "removed": removed,
+               "warn": self.warning(rel, path)}
         if not apply:
             return out
+        if out["warn"] and not warned:
+            raise Problem(out["warn"] + ". look at the change again")
         if sha != now:
             raise Problem("the file changed since this was shown. look at the change again")
         data = (b"\xef\xbb\xbf" if bom else b"") + (new.replace("\n", "\r\n") if crlf else new).encode("utf-8")

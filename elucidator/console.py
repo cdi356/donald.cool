@@ -1850,7 +1850,7 @@ class Handler(BaseHTTPRequestHandler):
             if post and path == "/api/repo/edit":
                 d = self.body(4 * 1024 * 1024)
                 blocks = [(str(find), str(put)) for find, put in d["blocks"]]
-                out = app.ai_repos.edit(str(d["repo"]), str(d["path"]), blocks, d.get("sha"), d.get("apply") is True)
+                out = app.ai_repos.edit(str(d["repo"]), str(d["path"]), blocks, d.get("sha"), d.get("apply") is True, d.get("warned") is True)
                 if d.get("apply") is True:
                     app.activity.add("ai-edit", name=f"{d['repo']}/{out['path']}", **self.where())
                 return self.json(out)

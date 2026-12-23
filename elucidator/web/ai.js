@@ -77,7 +77,7 @@ function kept(c) {
 function store() {
     chats.sort((a, b) => b.updated - a.updated);
     if (chat) localStorage.setItem(CURRENT, chat.id);
-    const copy = chats.map((c) => ({ ...kept(c), rev: c.rev, dirty: c.dirty }));
+    const copy = chats.map((c) => ({ ...kept(c), rev: c.rev, dirty: c.dirty, queue: c.queue?.length ? c.queue : undefined }));   // the line stays on this device, or two would send it
     saving = saving.then(async () => {
         try {
             const d = await db();
@@ -314,7 +314,7 @@ function split(m) {
 // aifiles.py on the PC finds files by the same rules, so the nth file here is the nth one it saved.
 function pieces(content, edits) {
     const out = [];
-    let prose = [], file = null, end = "";
+    let prose = [], file = null, end = "", wrapped = false;
     const flush = () => {
         const text = prose.join("\n").replace(/^\n+|\n+$/g, "");
         if (text) out.push({ text });
@@ -324,7 +324,15 @@ function pieces(content, edits) {
         if (!file) {
             const m = line.match(/^\s*<file\s+name=(["'])(.{1,200}?)\1\s*>([^]*)$/);
             const e = !m && edits && line.match(/^\s*<edit\s+file=(["'])(.{1,300}?)\1\s*>([^]*)$/);
+            if (wrapped && !m && !e && line.trim()) {   // so the ``` that closes it goes too
+                wrapped = false;
+                if (/^\s*```\s*$/.test(line)) continue;
+            }
             if (!m && !e) { prose.push(line); continue; }
+            if (e && /^\s*```\w*\s*$/.test(prose.at(-1) || "")) {   // models like to wrap an edit in ```
+                prose.pop();
+                wrapped = true;
+            }
             flush();
             file = m ? { file: m[2], lines: [], open: true } : { edit: e[2], lines: [], open: true };
             end = m ? "</file>" : "</edit>";
@@ -478,7 +486,7 @@ function editor(m) {
             after ? el("span", { class: "dim" }, ` replaces ${after === 1 ? "the reply" : `the ${after} messages`} after it`) : null));
 }
 
-const VERSION = ["model", "content", "thinking", "makes", "repo", "made", "steps", "meta", "error", "applied", "used"];
+const VERSION = ["model", "content", "thinking", "makes", "repo", "made", "steps", "meta", "error", "applied", "used", "cut"];
 const version = (m) => Object.fromEntries(VERSION.filter((k) => m[k] !== undefined).map((k) => [k, m[k]]));
 
 // Every answer to a message is kept: alts holds the others in order, and at is where the one showing belongs
@@ -518,6 +526,7 @@ function draw() {
             "ask anything, or tap + to add pictures and files. it runs on donald's PC, so the first reply can take a few minutes while the model loads. " +
             "you can close this page while it writes: the reply is kept for you."));
     }
+    showQueue();
     showMeter();
 }
 
@@ -538,6 +547,7 @@ function showTray() {
         showTray();
     })));
     showMeter();
+    showSend();
 }
 
 async function shrink(file) {
@@ -597,6 +607,7 @@ document.addEventListener("drop", (e) => {
 function forModel(m) {
     if (m.role === "assistant") return { role: "assistant", content: split(m).content };
     let content = m.content;
+    if (m.cutIn) content += "\n\n(I sent this while you were still working on my message before it, so your reply stops there. Answer this now, then finish what was left of the earlier one if it still makes sense.)";
     for (const f of m.files || []) content += `\n\n--- file: ${f.name} ---\n${f.text}\n--- end of ${f.name} ---`;
     return m.images?.length ? { role: m.role, content, images: m.images } : { role: m.role, content };
 }
@@ -615,17 +626,17 @@ function weight(m) {
 }
 
 // Everything that goes along with the messages: standing instructions, the project's, and what the switches add
-function standing() {
-    const p = owner && projects.find((x) => x.id === chat?.project);
-    return extra + 60 + (p?.instructions?.length || 0) + (chat?.repo ? 900 : 0) + (looking() ? 1500 : 0) + (webOn() ? 1000 : 0);
+function standing(c = chat) {
+    const p = owner && projects.find((x) => x.id === c?.project);
+    return extra + 60 + (p?.instructions?.length || 0) + (c?.repo ? 900 : 0) + (looking(c) ? 1500 : 0) + (webOn() ? 1000 : 0);
 }
 
-const sendable = (c) => c.messages.filter((m) => !m.error && !m.live && !m.job);
+const sendable = (c) => c.messages.filter((m) => !m.error && !m.live && !m.job && (m.role === "user" || split(m).content));
 
 // The messages that get sent. When a chat outgrows the memory the oldest go, a good few at a time: the PC remembers what
 // it has already read only while the start stays the same, so dropping one each time would make every reply slow.
 function fitting(c, more = 0) {
-    const all = sendable(c), size = (list) => tokens(standing() + more + list.reduce((n, m) => n + weight(m), 0));
+    const all = sendable(c), size = (list) => tokens(standing(c) + more + list.reduce((n, m) => n + weight(m), 0));
     let skip = Math.min(c.skip || 0, Math.max(0, all.length - 1));
     if (size(all.slice(skip)) > memory() * .85) {
         while (skip < all.length - 1 && size(all.slice(skip)) > memory() * .55) skip++;
@@ -821,20 +832,106 @@ function back() {
 window.addEventListener("focus", back);
 document.addEventListener("visibilitychange", back);
 
-async function ask(text) {
+// The message in the box, with what's attached to it. Empties the attachments.
+function compose(text) {
     const pics = pending.filter((f) => f.kind === "image"), files = pending.filter((f) => f.kind === "file");
     notice.textContent = "";
     pending = [];
     showTray();
-    chat.model = modelPick.value;
     if (!chat.title) chat.title = (text || files[0]?.name || "picture").replace(/\s+/g, " ").slice(0, 40);
     const mine = { role: "user", content: text };
     if (pics.length) mine.images = pics.map((p) => p.data);
     if (files.length) mine.files = files.map((f) => ({ name: part(f), size: slice(f).length, text: slice(f) }));
+    return mine;
+}
+
+async function ask(text) {
+    const mine = compose(text);
+    chat.model = modelPick.value;
     chat.messages.push(mine);
     if (!chats.includes(chat)) chats.push(chat);
     await answer();
 }
+
+// ---------- messages sent while a reply is being written wait in line under the chat. They go out one at a time as
+// replies finish. "send now" doesn't wait: what's written so far stays, and the AI is told to pick the rest back up.
+
+function showQueue() {
+    const line = chat?.queue || [], busy = running?.chat === chat;
+    $("queue").replaceChildren(...line.map((q) => el("div", { class: "msg user waiting" },
+        el("p", { class: "who" }, "you ", el("span", { class: "dim" }, q.now ? "sending…" : busy ? "waiting for the reply to finish" : "not sent yet")),
+        q.images?.length ? el("p", { class: "dim" }, `${q.images.length} picture${q.images.length > 1 ? "s" : ""}`) : null,
+        q.files?.length ? el("div", { class: "tray" }, q.files.map((f) => fileChip({ kind: "file", name: f.name, size: f.size }))) : null,
+        q.content ? el("div", { class: "body" }, q.content) : null,
+        q.now ? null : el("p", { class: "acts" },
+            el("button", { class: "btn", type: "button", onclick: () => sendNow(q), title: busy ? "don't wait for the reply. what it has written stays" : "" }, "send now"),
+            act("change", () => unqueue(q, true), "put it back in the box"),
+            act("remove", () => unqueue(q, false))))));
+    showSend();
+}
+
+function showSend() {
+    send.textContent = running?.chat !== chat || !running ? "send" : prompt.value.trim() || pending.length ? "queue" : "stop";
+}
+
+function enqueue(text) {
+    (chat.queue ??= []).push(compose(text));
+    store();
+    showQueue();
+    window.scrollTo(0, document.body.scrollHeight);
+}
+
+function unqueue(q, back) {
+    if (back && (prompt.value.trim() || pending.length)) return void (notice.textContent = "send or clear what's in the box first.");
+    chat.queue = chat.queue.filter((x) => x !== q);
+    if (back) {
+        prompt.value = q.content;
+        pending = [...(q.images || []).map((data) => ({ kind: "image", name: "picture", url: `data:image/jpeg;base64,${data}`, data })),
+            ...(q.files || []).map((f) => ({ kind: "file", ...f }))];
+        grow();
+        showTray();
+        prompt.focus();
+    }
+    store();
+    showQueue();
+}
+
+function sendNow(q) {
+    q.now = true;
+    if (!running) resume();   // the PC may still be writing one this page wasn't watching
+    if (running) {
+        stop();   // follow() sends it once the PC confirms
+        store();
+        showQueue();
+    } else sendNext(chat, true);
+}
+
+// A reply is over: send what's next in line. After a stop or an error only a "send now" goes; the rest wait for you.
+function sendNext(c, fine) {
+    const q = c.queue?.find((x) => x.now) || (fine && c.queue?.[0]);
+    if (!q) return false;
+    c.queue = c.queue.filter((x) => x !== q);
+    const { now, ...mine } = q;
+    if (c.messages.at(-1)?.cut) mine.cutIn = true;
+    c.messages.push(mine);
+    if (!chats.includes(c)) chats.push(c);
+    c === chat ? answer() : sendAway(c);
+    return true;
+}
+
+// The same for a chat that isn't on screen: hand it to the PC and let gather() bring the reply in
+async function sendAway(c) {
+    const body = request(c), reply = newReply(c, body);
+    c.messages.push(reply);
+    c.updated = Date.now();
+    save(c);
+    try {
+        const r = await post("/api/chat", { ...body, reply: reply.job });
+        r.body?.cancel();   // it carries on without us
+    } catch { /* gather() finds out whether it got there */ }
+}
+
+const newReply = (c, body) => ({ role: "assistant", model: c.model, content: "", thinking: "", makes: makesFiles, repo: body.repo, job: newId() });
 
 // What the PC needs to write a reply. "typed" is only what you wrote yourself, so the AI may open links in it.
 function request(c) {
@@ -850,7 +947,7 @@ async function answer(versions = {}) {
     const read = loadedModels.includes(chat.model) && before.skip === (chat.skip || 0) ? before.list.findLast((m) => m.used)?.used || 0 : 0;
     const body = request(chat);
     const sent = { chars: standing() + before.list.reduce((n, m) => n + weight(m), 0), read, pics: before.list.some((m) => m.images?.length) };
-    const reply = { role: "assistant", model: chat.model, content: "", thinking: "", makes: makesFiles, repo: body.repo, job: newId(), ...versions };
+    const reply = { ...newReply(chat, body), ...versions };
     chat.messages.push(reply);
     chat.updated = Date.now();
     askToNotify();
@@ -870,7 +967,7 @@ function leave() {
     if (!running) return;
     running.ctl.abort();
     running = null;
-    send.textContent = "send";
+    showSend();
     state.textContent = "ready";
     state.className = "green";
     tab();
@@ -891,12 +988,13 @@ function settle(c, reply, d, error, sent) {
         reply.stats = d;
         reply.used = d.prompt_eval_count ? d.prompt_eval_count + (d.eval_count || 0) : undefined;
         if (d.rounds) reply.used = undefined;   // what the AI looked up isn't sent again, so it isn't in memory next time
-        reply.meta = stopped ? "stopped." : `${d.written || d.eval_count || 0} tokens` + (secs ? `, ${(d.eval_count / secs).toFixed(1)}/s` : "") +
+        reply.cut = stopped && c.queue?.some((q) => q.now) || undefined;
+        reply.meta = reply.cut ? (reply.content ? "cut short here by your next message." : "your next message came before this was answered.") : stopped ? "stopped." : `${d.written || d.eval_count || 0} tokens` + (secs ? `, ${(d.eval_count / secs).toFixed(1)}/s` : "") +
             (d.done_reason === "length" ? (pieces(split(reply).content, reply.repo).at(-1)?.open ? ". it hit the length limit: ask for a shorter file, or split it up"
                 : ". it hit the length limit: say \"go on\" for more") : "");
         if (sent) learn(reply, sent);
         delete reply.stats;
-        if (!reply.content && !reply.thinking) reply.error = stopped ? "stopped." : "no reply.";
+        if (!reply.content && !reply.thinking && !reply.cut) reply.error = stopped ? "stopped." : "no reply.";
     } else {
         reply.meta = "";
         reply.error = error;
@@ -915,7 +1013,7 @@ async function follow(c, reply, body, sent) {
     const ctl = new AbortController(), me = running = { chat: c, reply, ctl };
     reply.live = true;
     toast?.close();
-    send.textContent = "stop";
+    showQueue();
     let node, queued = false, tries = 0, reached = false, status = "", since = Date.now();
     const redraw = () => {
         if (queued) return;
@@ -983,7 +1081,6 @@ async function follow(c, reply, body, sent) {
     } finally {
         if (running === me) {
             running = null;
-            send.textContent = "send";
         }
     }
     settle(c, reply, done, error, sent);
@@ -995,6 +1092,7 @@ async function follow(c, reply, body, sent) {
         state.textContent = "warm";
         state.className = "green";
     }
+    if (sendNext(c, !reply.error && done?.done_reason !== "stopped")) return;
     done?.done_reason === "stopped" ? tab() : finished(c, !!reply.error);
     if (!reply.error && !c.titled && done?.done_reason !== "stopped") nameChat(c);
 }
@@ -1023,6 +1121,7 @@ async function gather() {
             if (waiting(c) !== reply || running?.reply === reply) continue;   // you opened the chat meanwhile
             settle(c, reply, done, error);
             if (chat === c) draw();
+            if (sendNext(c, !reply.error && done?.done_reason !== "stopped")) continue;
             if (done?.done_reason !== "stopped") finished(c, !!reply.error);
             if (done && !c.titled) nameChat(c);
         }
@@ -1041,6 +1140,7 @@ function stop() {
         leave();
         settle(me.chat, me.reply, { done_reason: "stopped" });
         draw();
+        sendNext(me.chat, false);
     }, 4000);
 }
 
@@ -1048,18 +1148,17 @@ function stop() {
 
 form.addEventListener("submit", (e) => {
     e.preventDefault();
-    if (running) return stop();
     const text = prompt.value.trim();
+    if (running && !text && !pending.length) return stop();
     if (!text && !pending.length) return;
     if (!modelPick.value) return void (notice.textContent = "no model to talk to yet.");
     if (pending.some((f) => f.kind === "image") && !can[modelPick.value]?.vision) {
         return void (notice.textContent = `${modelPick.value} can't see pictures. pick a model marked [sees], or remove the picture.`);
     }
-    if (waiting(chat)) return void (notice.textContent = "the last reply is still being written.");
     if (!fits(draft())) return;
     prompt.value = "";
     grow();
-    ask(text);
+    running || waiting(chat) ? enqueue(text) : ask(text);
 });
 prompt.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && !e.shiftKey && !touch && !e.isComposing) {
@@ -1071,7 +1170,7 @@ function grow() {
     prompt.style.height = "auto";
     prompt.style.height = prompt.scrollHeight + "px";
 }
-prompt.addEventListener("input", () => { grow(); showMeter(); });
+prompt.addEventListener("input", () => { grow(); showMeter(); showSend(); });
 
 $("new").addEventListener("click", newChat);
 $("new-key").addEventListener("click", (e) => { e.preventDefault(); newChat(); });

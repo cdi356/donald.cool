@@ -201,12 +201,13 @@ function editCard(p, m, n) {
             : applied ? el("span", { class: "green" }, applied === "undone" ? "undone" : "applied")
             : c?.error ? el("span", { class: "red" }, c.error)
             : d ? [el("span", { class: "dim" }, d.new ? "new file, " : "", `+${d.added} -${d.removed}`),
-                el("button", { class: "btn", type: "button", disabled: c.busy, onclick: () => apply() }, c.busy ? "saving…" : "apply")]
+                el("button", { class: "btn", type: "button", disabled: c.busy, onclick: () => apply() }, c.busy ? "saving…" : d.warn ? "apply anyway" : "apply")]
             : el("span", { class: "dim" }, "checking…");
-        box.replaceChildren(el("div", { class: "made-row" }, name(d?.path || p.edit), status,
+        box.replaceChildren(...[el("div", { class: "made-row" }, name(d?.path || p.edit), status,
             applied && applied !== "undone" ? act("undo", undo) : null,
             c?.error && !applied ? act("check again", () => { delete cards[n]; check(); }) : null),
-            d ? diffView(d.diff) : el("details", {}, el("summary", {}, "look inside"), el("pre", {}, el("code", {}, p.lines.join("\n")))));
+            d?.warn && !applied ? el("p", { class: "warn" }, `careful: ${d.warn}.`) : null,
+            d ? diffView(d.diff) : el("details", {}, el("summary", {}, "look inside"), el("pre", {}, el("code", {}, p.lines.join("\n"))))].filter(Boolean));
     };
     const check = async () => {
         cards[n] = {};
@@ -234,7 +235,7 @@ function editCard(p, m, n) {
         c.busy = true;
         show();
         try {
-            const d = await sendJson("/api/repo/edit", { repo: m.repo, path: p.edit, blocks, sha: c.d.sha, apply: true });
+            const d = await sendJson("/api/repo/edit", { repo: m.repo, path: p.edit, blocks, sha: c.d.sha, apply: true, warned: !!c.d.warn });
             c.busy = false;
             keep(d.undo);
         } catch (e) {
