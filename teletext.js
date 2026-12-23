@@ -64,7 +64,7 @@ input.addEventListener("input", () => {
 
 // typing a digit anywhere starts a page number
 document.addEventListener("keydown", e => {
-    if (e.target === input || e.ctrlKey || e.metaKey || e.altKey || rolling) return;
+    if (e.target.tagName === "INPUT" || e.ctrlKey || e.metaKey || e.altKey || rolling) return;
     if (!/^[0-9]$/.test(e.key)) return;
     e.preventDefault();
     input.focus();

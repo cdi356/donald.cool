@@ -59,7 +59,8 @@ so nobody ever types the sim's own join codes:
 | you, on the laptop | page 460 → **open the sim console**, or go to play.donald.cool while logged in | the sim's laptop console (`/monitor`): spawn, events, watch. Only your login opens it. |
 | a friend | an **invite** code from page 460, e.g. `ABCD` | the VR game only: no sim console, no stats, no files |
 
-Codes are 4 letters (no I or O), made to be typed on a VR keyboard. In the headset, go to
+Codes are 4 letters (no I or O), made to be typed on a VR keyboard. Type one into the **play the sim** window on
+**donald.cool** to join from there. Or, in the headset, go to
 **play.donald.cool** and type the code, or type **play.donald.cool/join/ABCD** in the address bar.
 Capitals don't matter. Ten wrong codes from one address locks that address out for 15 minutes, and
 60 wrong codes from everyone together pauses code entry for 15 minutes.

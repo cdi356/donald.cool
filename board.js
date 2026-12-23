@@ -6,6 +6,8 @@ const PULSE = "https://pc.donald.cool/api/pulse";
 const live = document.getElementById("live");
 const board = document.getElementById("board");
 const headlines = document.getElementById("headlines");
+const simNote = document.getElementById("sim-note");
+const simHint = simNote.textContent;
 let failures = 0;
 
 function el(tag, cls, ...kids) {
@@ -141,6 +143,7 @@ function draw(p) {
 function offline() {
     live.textContent = "offline";
     live.className = "red";
+    simNote.textContent = "elucidator isn't answering, so the sim may be off too.";
     headlines.replaceChildren(
         el("li", "", "elucidator is asleep, off, or busy"),
         el("li", "", "the board fills in when it's back"),
@@ -159,6 +162,7 @@ async function tune() {
         failures = 0;
         live.textContent = "● live";
         live.className = "green blink";
+        simNote.textContent = simHint;
         writeHeadlines(p);
         draw(p);
     } catch {
