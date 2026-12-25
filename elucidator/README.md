@@ -118,10 +118,13 @@ console password, and friends get in with an invite you make on page 480.
 - `"ai_system"` in config.json adds a system prompt to every chat, e.g. `"keep answers short"`.
 - **Ready when you're away:** set `"ai_preload"` to a model name. After `"ai_preload_idle"` minutes (10) with
   no mouse or keyboard input, the console loads it and keeps it, so a chat from your phone answers at once.
-  It holds off while the GPU is busy (a game on a controller), and 10 minutes after you're back at the PC
-  it lets the model go again, unless you've been chatting. The console log notes each load and release.
+  It holds off while the GPU is busy (a game on a controller). As soon as you're back at the PC it lets the
+  model go (after any reply being written), and when you click or type on the AI page it starts loading
+  again, so it's getting ready while you type. Just having the page open doesn't, since Firefox reopens
+  its tabs when you're back. The console log notes each load and release.
 - **RAM buffer:** while you're at the PC, if free RAM drops under `"ai_ram_buffer"` GB (2), any loaded model
-  is unloaded straight away so the PC stays quick (`0` turns this off). It waits if a chat is mid-reply.
+  is unloaded straight away so the PC stays quick (`0` turns this off). It waits if a chat is mid-reply,
+  and for 10 minutes after you start using the AI page.
 - **Closing apps while you're away:** list them in `"afk_close"` (`["discord", "firefox"]`) and, after
   `"afk_close_minutes"` (10) without mouse or keyboard input, the desk helper ends them to free RAM for the model,
   then opens them again once you're back (`"afk_reopen": false` to skip that). Not during a call (mic or camera

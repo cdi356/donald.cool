@@ -710,6 +710,36 @@ async function models() {
 const post = (path, data, signal) => fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Elu": "1" }, body: JSON.stringify(data), signal });
 const tell = (path, id) => post(path, { id }).catch(() => { /* it's only a courtesy: the PC tidies up by itself */ });
 
+// Using the page starts loading the model, so it's getting ready while you type. Using means a click, a tap
+// or a key, not just being open: Firefox reopens its tabs when donald is back at the PC, and a tab it restores
+// mustn't take the RAM. Once per model each time the tab comes back into view.
+let warmed = "";
+function warmOnUse(e) {
+    if (e?.target === modelPick) return;   // about to pick another model: wait for the change
+    const m = modelPick.value;
+    if (!owner || document.visibilityState !== "visible" || !m || warmed === m) return;
+    warmed = m;
+    post("/api/warm", { model: m }).then(async (r) => {
+        if (!r.ok) return void (warmed = "");
+        const until = Date.now() + 15 * 60e3;
+        while (warmed === m && Date.now() < until) {
+            try {
+                const d = await (await fetch("/api/models", { cache: "no-store" })).json();
+                loadedModels = d.loaded || [];
+            } catch { /* try again in a moment */ }
+            const ready = loadedModels.includes(m);
+            if (modelPick.value === m && ["ready", "loading"].includes(state.textContent)) {
+                state.textContent = ready ? "warm" : "loading";
+                state.className = ready ? "green" : "";
+            }
+            if (ready) break;
+            await new Promise((ok) => setTimeout(ok, 5000));
+        }
+    }).catch(() => { warmed = ""; });
+}
+for (const ev of ["pointerdown", "keydown", "touchstart"]) document.addEventListener(ev, warmOnUse, { passive: true, capture: true });
+document.addEventListener("visibilitychange", () => { if (document.hidden) warmed = ""; });
+
 class Said extends Error {}   // the PC answered, and the answer is an error: asking again won't help
 
 // Reads one reply from the PC. onPart gets each piece and onStatus what it's up to; returns the line that says done.
@@ -1094,6 +1124,7 @@ showThink();
 modelPick.addEventListener("change", () => {
     localStorage.setItem(LAST_MODEL, modelPick.value);
     if (chat) chat.model = modelPick.value;
+    warmOnUse();
     showSwitches();
     showMeter();
 });
