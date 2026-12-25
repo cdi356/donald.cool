@@ -988,11 +988,10 @@ class Preloader(threading.Thread):
 
     A big model takes minutes to load from disk. When there has been no mouse or keyboard input for
     ai_preload_idle minutes (and the GPU isn't busy, e.g. with a game on a controller), this loads
-    "ai_preload" and tells Ollama to keep it. Once someone is back at the PC, Ollama is told to let it
-    go 10 minutes later, unless a chat came in recently. And while someone is at the PC, if free RAM
-    drops under ai_ram_buffer GB, any loaded model is unloaded at once so the PC stays quick."""
-
-    RELEASE = "10m"
+    "ai_preload" and tells Ollama to keep it. Once someone is back at the PC it's unloaded at once (after
+    any reply being written), and loads again when donald uses the AI page (/api/warm). And while someone
+    is at the PC, if free RAM drops under ai_ram_buffer GB, any loaded model is unloaded so the PC stays
+    quick, unless the AI page asked for it in the last 10 minutes."""
 
     def __init__(self, app):
         super().__init__(daemon=True)
@@ -1032,6 +1031,8 @@ class Preloader(threading.Thread):
             return
         if self.app.ai_replies.busy() or time.time() - getattr(self.app, "ai_last_chat", 0) < 120:
             return  # mid-chat: let it finish
+        if time.time() - getattr(self.app, "ai_wanted", 0) < 600:
+            return  # you opened the AI page: it's loading for you
         for name in self.loaded():
             try:
                 self.ollama({"model": name, "keep_alive": 0}, timeout=30)
@@ -1058,11 +1059,11 @@ class Preloader(threading.Thread):
                 self.loading = True
                 threading.Thread(target=self.load, args=(model,), daemon=True).start()
         elif self.pinned and idle < 60:
-            if time.time() - getattr(self.app, "ai_last_chat", 0) < 600:
-                return  # chatting right now: keep it
+            if self.app.ai_replies.busy():
+                return  # a reply is being written: let it finish first
             try:
-                self.ollama({"model": self.pinned, "keep_alive": self.RELEASE}, timeout=30)
-                print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} back at the PC: {self.pinned} unloads in {self.RELEASE}")
+                self.ollama({"model": self.pinned, "keep_alive": 0}, timeout=30)
+                print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} back at the PC: unloaded {self.pinned}")
                 self.pinned = None
             except OSError:
                 pass
@@ -1838,6 +1839,33 @@ class Handler(BaseHTTPRequestHandler):
             return self.ai_owner(path, query, get, post)
         return self.json({"error": "not found"}, 404)
 
+    def ai_warm(self, model):
+        """donald is using the AI page: start loading the model now, so it's ready by the time he sends.
+        The page only asks once someone actually clicks or types in it, so a tab Firefox restores doesn't."""
+        app = self.app
+        try:
+            with self.ollama("/api/tags") as r:
+                names = [m.get("name") for m in json.load(r).get("models") or []]
+        except (OSError, ValueError):
+            return self.json({"error": "Ollama isn't answering on the PC."}, 503)
+        if model not in names:
+            return self.json({"error": "no such model"}, 400)
+        app.ai_wanted = time.time()   # holds off the RAM buffer while it loads and you type
+        warming = app.__dict__.setdefault("ai_warming", {})
+        if time.time() - warming.get(model, 0) > 900:   # one load at a time per model
+            warming[model] = time.time()
+
+            def go():
+                try:
+                    with self.ollama("/api/generate", {"model": model, "keep_alive": "10m"}, timeout=900) as r:
+                        r.read()
+                except OSError:
+                    pass
+                finally:
+                    warming.pop(model, None)
+            threading.Thread(target=go, daemon=True).start()
+        self.json({"ok": True})
+
     def ai_owner(self, path, query, get, post):
         """Repos, edits, projects and saved chats. Friends never get this far."""
         app = self.app
@@ -1858,6 +1886,8 @@ class Handler(BaseHTTPRequestHandler):
                 was = app.ai_repos.undo(self.body().get("undo", ""))
                 app.activity.add("ai-undo", name=f"{was['repo']}/{was['path']}", **self.where())
                 return self.json({"ok": True})
+            if post and path == "/api/warm":
+                return self.ai_warm(str(self.body().get("model") or ""))
             if get and path == "/api/projects":
                 return self.json({"projects": app.ai_projects.all()})
             if post and path == "/api/projects":
