@@ -38,7 +38,6 @@ main p { margin-bottom: 1.35em; }
 .green { color: #0f0; }
 .embed { display: block; width: 100%; height: 152px; border: 0; border-radius: 12px; margin: .6em 0 1em; background: #111; }
 .yellow { color: #ff0; }
-main > .gap { margin-top: 1.35em; }
 
 /* the live board on the front page */
 .logo { margin: 1em 0 .6em; }
@@ -116,6 +115,7 @@ h2.section { background: #0ff; color: #000; font-size: 1.1em; margin-top: 1.6em;
   .site main { grid-column: 2; grid-row: 2 / 4; align-self: start; padding: .8em 0 1em; }
   .site #notice { grid-column: 2; grid-row: 4; bottom: 0; }
   .site main > h2 { margin-top: 0; }
+  .site main > h2 ~ h2 { margin-top: .8em; }
 
   .side .index a { padding: .15em .5ch; }
   .side .index a[aria-current="page"] { background: #00f; }
