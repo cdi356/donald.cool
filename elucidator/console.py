@@ -85,6 +85,7 @@ DEFAULTS = {
     "play_host": "play.donald.cool",
     "play_target": "127.0.0.1:8480",
     "sim_dir": "",  # the-simulation folder; blank means next to this repo, e.g. C:/the-simulation
+    "sim_idle_minutes": 30,  # the sim turns itself off after this long with nobody playing (0 = never)
     "ai_host": "ai.donald.cool",
     "ollama_url": "http://127.0.0.1:11434",  # Ollama on this PC; it stays private, the console talks to it
     "ai_model": "",  # model the chat page starts on; blank means the first one Ollama lists
@@ -478,7 +479,8 @@ class SimRunner:
             self.log = open(DATA / "sim.log", "a", encoding="utf-8")
             self.log.write(f"\n--- started {time.strftime('%Y-%m-%d %H:%M:%S')}\n")
             self.log.flush()
-            self.proc = subprocess.Popen([sys.executable, "serve.py", str(self.port(cfg)), "--online"], cwd=folder,
+            idle = float(cfg.get("sim_idle_minutes", 30) or 0)   # the sim switches itself off after this long with nobody playing
+            self.proc = subprocess.Popen([sys.executable, "serve.py", str(self.port(cfg)), "--online", f"--idle={idle:g}"], cwd=folder,
                                          stdout=self.log, stderr=subprocess.STDOUT, creationflags=NO_WINDOW)
             self.since = time.time()
             save_json(DATA / "sim.json", {"pid": self.proc.pid, "since": self.since})
@@ -1081,9 +1083,25 @@ class Preloader(threading.Thread):
                 pass
         self.pinned = None
 
+    def sim_on(self):
+        """The sim is running: it gets the RAM. Stop any preload and unload the AI once no reply is being written.
+        New chats are refused until the sim is off (see Handler.ai_paused)."""
+        self.cancel()
+        if self.app.ai_replies.busy():
+            return
+        for name in self.loaded():
+            try:
+                self.ollama({"model": name, "keep_alive": 0}, timeout=60)
+                print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} the sim is on: unloaded {name}")
+            except OSError:
+                pass
+        self.pinned = None
+
     def tick(self):
         cfg = self.app.cfg
         model = str(cfg.get("ai_preload") or "")
+        if SimRunner.answering(cfg):
+            return self.sim_on()
         idle = idle_seconds()
         if idle is None:
             return
@@ -1892,6 +1910,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"error": "Ollama isn't answering on the PC."}, 503)
         if model not in names:
             return self.json({"error": "no such model"}, 400)
+        if self.ai_paused():
+            return self.json({"error": self.SIM_PAUSE}, 503)
         app.ai_wanted = time.time()   # holds off the RAM buffer while it loads and you type
         warming = app.__dict__.setdefault("ai_warming", {})
         if time.time() - warming.get(model, 0) > 900:   # one load at a time per model
@@ -1994,7 +2014,7 @@ class Handler(BaseHTTPRequestHandler):
         want = str(cfg.get("ai_model") or "")
         default = want if want in names else next((n for n in names if n.split(":")[0] == want), names[0] if names else "")
         self.json({"name": cfg["name"], "models": models, "default": default, "loaded": loaded,
-                   "system": bool(cfg.get("ai_system")), "guest": bool(guest),
+                   "system": bool(cfg.get("ai_system")), "guest": bool(guest), "paused": self.ai_paused(),
                    "files": bool(self.app.ai_files.base(cfg)),
                    "extra": len(str(cfg.get("ai_system") or "")) + (len(aifiles.HOWTO) if self.app.ai_files.base(cfg) else 0),
                    **({} if guest else {"repos": self.app.ai_repos.names(), "web": bool(cfg.get("ollama_key")),
@@ -2017,9 +2037,16 @@ class Handler(BaseHTTPRequestHandler):
             seen[name]["context"] = context
         return {**seen[name], "context": seen[name]["context"] or int(self.app.cfg["ai_context"])}
 
+    SIM_PAUSE = "the AI is off while the sim is running, so the sim gets the PC's memory. it's back once the sim is switched off."
+
+    def ai_paused(self):
+        return self.SIM_PAUSE if SimRunner.answering(self.app.cfg) else ""
+
     def ai_chat(self, guest=None):
         """Start a reply, then follow it. It carries on if the page goes away: see aireplies.py."""
         app, cfg = self.app, self.app.cfg
+        if self.ai_paused():
+            return self.json({"error": self.SIM_PAUSE}, 503)
         if not guest:
             app.ai_last_chat = time.time()  # the preloader keeps the model while donald's chats come in
         n = int(self.headers.get("Content-Length") or 0)

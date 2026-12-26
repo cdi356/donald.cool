@@ -122,6 +122,9 @@ console password, and friends get in with an invite you make on page 480.
   model go (after any reply being written), and when you click or type on the AI page it starts loading
   again, so it's getting ready while you type. Just having the page open doesn't, since Firefox reopens
   its tabs when you're back. The console log notes each load and release.
+- **The sim comes first:** while the sim is running, the AI is off. Any loaded model is unloaded (after a reply
+  being written), nothing preloads, and the AI page says so until the sim is switched off. The sim turns itself
+  off after `"sim_idle_minutes"` (30) with nobody connecting or moving (`0` = never).
 - **RAM buffer:** while you're at the PC, if free RAM drops under `"ai_ram_buffer"` GB (2), any loaded model
   is unloaded straight away so the PC stays quick (`0` turns this off). It waits if a chat is mid-reply,
   and for 10 minutes after you start using the AI page.

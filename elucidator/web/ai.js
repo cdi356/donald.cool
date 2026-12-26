@@ -21,6 +21,7 @@ let owner = false;        // donald, not a friend
 let extra = 0;            // characters of standing instructions the PC adds to every chat
 const can = {};           // model name -> { vision, tools, context }
 let loadedModels = [];
+let paused = "";          // why the AI is off right now (the sim is running), or ""
 const touch = matchMedia("(pointer: coarse)").matches;
 const wide = matchMedia("(min-width: 1100px)");
 const newId = (n = 24) => Array.from(crypto.getRandomValues(new Uint8Array(n)), (b) => (b % 36).toString(36)).join("");
@@ -700,6 +701,16 @@ async function models() {
         modelPick.value = chat?.model && names.includes(chat.model) ? chat.model : names.includes(keep) ? keep : d.default;
         state.textContent = d.loaded.includes(modelPick.value) ? "warm" : "ready";
         state.className = "green";
+        const was = paused;
+        paused = d.paused || "";
+        if (paused) {   // the sim is running and gets the memory: no chats until it's off
+            state.textContent = "sim on";
+            state.className = "red";
+            notice.textContent = paused;
+            setTimeout(models, 60e3);   // look again in a minute
+        } else if (was) {
+            notice.textContent = "the sim is off, so the AI is back.";
+        }
     } catch (e) {
         state.textContent = "offline";
         state.className = "red";
@@ -717,7 +728,7 @@ let warmed = "";
 function warmOnUse(e) {
     if (e?.target === modelPick) return;   // about to pick another model: wait for the change
     const m = modelPick.value;
-    if (!owner || document.visibilityState !== "visible" || !m || warmed === m) return;
+    if (!owner || paused || document.visibilityState !== "visible" || !m || warmed === m) return;
     warmed = m;
     post("/api/warm", { model: m }).then(async (r) => {
         if (!r.ok) return void (warmed = "");
