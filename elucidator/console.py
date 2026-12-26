@@ -998,6 +998,8 @@ class Preloader(threading.Thread):
         self.app = app
         self.pinned = None      # the model we asked Ollama to keep
         self.loading = False
+        self.load_conn = None   # the preloader's own load in flight, so cancel() can hang up on it
+        self.cancelled = False
 
     def ollama(self, payload, timeout, path="/api/generate"):
         url = str(self.app.cfg["ollama_url"]).rstrip("/") + path
@@ -1007,15 +1009,53 @@ class Preloader(threading.Thread):
             return r.read()
 
     def load(self, model):
+        """Loads the model and pins it. Runs in its own thread; cancel() stops it partway if someone sits down."""
+        import http.client
+        url = urllib.parse.urlsplit(str(self.app.cfg["ollama_url"]))
+        conn = http.client.HTTPConnection(url.hostname, url.port or 80, timeout=900)
+        self.load_conn, self.cancelled = conn, False
         try:
-            self.ollama({"model": model, "keep_alive": -1}, timeout=900)
+            conn.request("POST", url.path.rstrip("/") + "/api/generate", json.dumps({"model": model, "keep_alive": -1}),
+                         {"Content-Type": "application/json"})
+            r = conn.getresponse()
+            r.read()
+            if r.status != 200:
+                raise OSError(f"Ollama answered {r.status}")
+            if self.cancelled:
+                raise OSError("cancelled")
             if self.pinned != model:
                 print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} preloaded {model}: nobody at the PC")
             self.pinned = model
-        except OSError as e:
-            print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} couldn't preload {model}: {e}")
+        except (OSError, http.client.HTTPException) as e:
+            if self.cancelled:
+                self.release(model, "stopped preloading")
+            else:
+                print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} couldn't preload {model}: {e}")
         finally:
+            conn.close()
+            self.load_conn = None
             self.loading = False
+
+    def cancel(self):
+        """Someone is back at the PC mid-load: hang up on Ollama, which drops a load nobody is waiting for."""
+        conn = getattr(self, "load_conn", None)
+        if conn is None or self.cancelled:
+            return
+        self.cancelled = True
+        try:
+            conn.sock and conn.sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+
+    def release(self, model, why):
+        """Back at the PC: unload, unless a reply is being written or the AI page asked for it."""
+        if self.app.ai_replies.busy() or time.time() - getattr(self.app, "ai_wanted", 0) < 600:
+            return
+        try:
+            self.ollama({"model": model, "keep_alive": 0}, timeout=60)
+            print(f"{time.strftime('%Y-%m-%d %H:%M:%S')} back at the PC: {why} {model}")
+        except OSError:
+            pass
 
     def loaded(self):
         try:
@@ -1058,6 +1098,8 @@ class Preloader(threading.Thread):
                 # Loads the model if it isn't, and renews "keep it" after each chat (a chat sets 5 minutes)
                 self.loading = True
                 threading.Thread(target=self.load, args=(model,), daemon=True).start()
+        elif self.loading and idle < 60:
+            self.cancel()   # the preloader's own load; a load the AI page asked for (/api/warm) isn't touched
         elif self.pinned and idle < 60:
             if self.app.ai_replies.busy():
                 return  # a reply is being written: let it finish first
